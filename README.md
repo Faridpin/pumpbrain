@@ -1,0 +1,101 @@
+# PumpBrain: finding wasted electricity in pumped irrigation
+
+Hackathon demo for the CECECO Clean Energy Hackathon 2027, Track 1.
+
+PumpBrain compares three numbers for a pumping station's service area: the water crops
+**need**, the water **pumped** and the water **delivered**. It has two modules:
+
+- **PLAN**: a daily pumping plan that follows crop need (FAO-56 crop coefficients × real
+  weather). It **never asks a station to pump more than it does today**; it only cuts pumping
+  on low-need days. Days when crops need more than the norm are shown as *shortage warnings*,
+  not savings.
+- **FIX**: ranks canal sections for repair by electricity (and water) saved per dollar. A small
+  leak after a pump can beat a big leak on a gravity canal.
+
+> Demo with illustrative values; real savings must be verified in a pilot by comparing the
+> pump's electricity meter while confirming farmers receive the same water.
+
+## Run it locally
+
+Needs **Python 3.12 or newer**.
+
+```bash
+cd pumpbrain
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+The app opens at http://localhost:8501.
+
+Other useful commands:
+
+```bash
+pytest                    # run the tests
+python season_check.py    # print the season totals in the terminal
+```
+
+To test the offline fallback on purpose (PowerShell):
+
+```powershell
+$env:PUMPBRAIN_OFFLINE = "1"; streamlit run app.py
+```
+
+## Real data vs sample data
+
+| Data | Status | Source |
+|---|---|---|
+| Daily ET0 and rain | **REAL** | [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) (`et0_fao_evapotranspiration`, `precipitation_sum`), no key needed |
+| Cotton Kc and stage lengths | **REAL** (published) | FAO-56, Chapter 6, Tables 11 and 12 |
+| Area, pump lift, tariff, exchange rate, canal sections, repair costs | **SAMPLE** | illustrative values in `config.py` |
+| Efficiencies, rain factor, pump efficiency, CO₂ factor, planting date | **ASSUMPTION** | working values that a pilot must confirm |
+
+Every default is in `config.py` with its source, and every value can be changed in the app
+sidebar. The *Assumptions & Sources* tab lists the values in use.
+
+**Offline:** weather is cached in `data/` as a CSV. If Open-Meteo can't be reached, the app
+loads the saved CSV and shows a notice. The default 2026 Fergana Valley season CSV is committed
+to the repo, so the demo always works.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `app.py` | Streamlit page: sidebar, 4 tabs, download button |
+| `calculations.py` | All formulas (pure functions, no Streamlit) |
+| `data_sources.py` | Open-Meteo download + CSV fallback |
+| `config.py` | All default values, labels and sources |
+| `charts.py` | Plotly figures (colour-blind-friendly palette) |
+| `report.py` | Assumptions table and `results_summary.md` text |
+| `season_check.py` | Prints season totals in the terminal |
+| `data/` | Cached weather CSV (commit it!) |
+| `tests/` | pytest tests |
+
+## Outputs for the proposal
+
+- **Chart images:** hover over any chart and click the 📷 camera icon (top right) to download a
+  PNG. PNGs are saved at 2× resolution.
+- **Numbers:** click **Download results_summary.md** (Overview or Assumptions tab). It contains
+  the season totals, the top FIX section and every assumption used. When you run the app
+  locally, a copy is also written next to `app.py`.
+
+## Deploy to Streamlit Community Cloud (free)
+
+1. Put the `pumpbrain` folder in a GitHub repository. Make sure `data/*.csv` is committed:
+   ```bash
+   git init
+   git add .
+   git commit -m "PumpBrain demo"
+   git branch -M main
+   git remote add origin https://github.com/<your-user>/pumpbrain.git
+   git push -u origin main
+   ```
+2. Go to https://share.streamlit.io and sign in with GitHub.
+3. Click **Create app**, then **Deploy a public app from GitHub**.
+4. Choose your repository and branch `main`. Set **Main file path** to `app.py` (or
+   `pumpbrain/app.py` if the folder sits inside a bigger repository).
+5. Open **Advanced settings** and choose **Python 3.12** (or newer).
+6. Click **Deploy**. The first build takes a few minutes. `requirements.txt` is installed
+   automatically, and no secrets are needed.
+
+On Streamlit Cloud the disk is temporary: new weather downloads are cached in memory and in a
+temporary CSV, but the committed default CSV is always there as the fallback.

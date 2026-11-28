@@ -1,0 +1,119 @@
+"""
+PumpBrain configuration: every default value lives here, with its source.
+
+Labels used throughout:
+  REAL     = taken from a published source or a live data feed
+  SAMPLE   = an illustrative value for the demo, NOT measured data
+  ASSUMPTION = a reasonable working value that a pilot must confirm
+
+Change values here (or in the app sidebar) — nothing else in the code hard-codes them.
+"""
+
+from datetime import date
+
+# ---------------------------------------------------------------------------
+# Weather (REAL data from Open-Meteo Historical Weather API, free, no key)
+# Docs: https://open-meteo.com/en/docs/historical-weather-api
+# ---------------------------------------------------------------------------
+OPEN_METEO_URL = "https://archive-api.open-meteo.com/v1/archive"
+OPEN_METEO_DAILY_VARS = ["et0_fao_evapotranspiration", "precipitation_sum"]  # both in mm
+
+DEFAULT_LOCATION_NAME = "Fergana Valley, Uzbekistan"
+DEFAULT_LAT = 40.4
+DEFAULT_LON = 71.8
+DEFAULT_START = date(2026, 4, 1)
+DEFAULT_END = date(2026, 10, 31)
+
+# ---------------------------------------------------------------------------
+# Crop: cotton, FAO-56 single crop coefficient method
+# Source: Allen et al. (1998), FAO Irrigation and Drainage Paper 56, Chapter 6
+#   https://www.fao.org/4/x0490e/x0490e0b.htm
+# ---------------------------------------------------------------------------
+CROP_NAME = "Cotton"
+
+# FAO-56 Table 12, cotton: Kc ini = 0.35, Kc mid = 1.15–1.20, Kc end = 0.70–0.50.
+# We take Kc mid = 1.20 (upper end): FAO-56 Eq. 62 raises Kc mid in dry, windy
+# climates (RHmin < 45 %), which fits the Fergana summer. This gives a HIGHER
+# crop need, so it is the cautious choice for savings (it does not inflate them).
+# We take Kc end = 0.70 (upper end of 0.70–0.50, crop not left to dry out fully).
+KC_INI = 0.35  # FAO-56 Table 12
+KC_MID = 1.20  # FAO-56 Table 12 (range 1.15–1.20)
+KC_END = 0.70  # FAO-56 Table 12 (range 0.70–0.50)
+
+# FAO-56 Table 11, cotton, row "30 / 50 / 60 / 55 (195 days), planted Mar–May,
+# Egypt; Pakistan; Calif." — the closest climate match listed for Central Asia.
+STAGE_INI_DAYS = 30   # initial stage
+STAGE_DEV_DAYS = 50   # crop development stage (Kc rises linearly, FAO-56 Eq. 66)
+STAGE_MID_DAYS = 60   # mid-season stage
+STAGE_LATE_DAYS = 55  # late-season stage (Kc falls linearly, FAO-56 Eq. 66)
+
+# ASSUMPTION: cotton in Uzbekistan is usually sown in mid-April.
+# With 195 days the season runs 15 April – 26 October 2026.
+DEFAULT_PLANTING_DATE = date(2026, 4, 15)
+
+# ---------------------------------------------------------------------------
+# Rain
+# ---------------------------------------------------------------------------
+# ASSUMPTION: share of daily rain that the crop can actually use.
+# A simple fixed factor; FAO/USDA methods are more detailed. Pilot should refine.
+RAIN_EFF_FACTOR = 0.75
+
+# ---------------------------------------------------------------------------
+# Service area and irrigation efficiencies
+# ---------------------------------------------------------------------------
+IRRIGATED_AREA_HA = 10_000      # SAMPLE: area served by one pumping station
+FIELD_EFFICIENCY = 0.60         # ASSUMPTION: typical furrow irrigation
+CANAL_EFFICIENCY = 0.64         # ASSUMPTION: about 36 % canal losses (national
+                                # figure for unlined canals quoted in the brief)
+
+# Fixed design norm used as today's pumping (the BASELINE)
+# Source quoted in the brief: one study found design allowance 0.40 l/s/ha vs
+# 0.21 l/s/ha actually required. 0.40 l/s/ha = 34.56 m3/ha/day.
+DESIGN_ALLOWANCE_L_S_HA = 0.40
+
+# ---------------------------------------------------------------------------
+# Pump and electricity
+# ---------------------------------------------------------------------------
+PUMP_LIFT_M = 50.0              # SAMPLE: total pumping head of the station
+PUMP_EFFICIENCY = 0.60          # ASSUMPTION: older pump + motor set (wire-to-water)
+TARIFF_UZS_PER_KWH = 1_100      # SAMPLE: electricity tariff, UZS per kWh
+USD_RATE_UZS = 12_500           # SAMPLE: UZS per 1 USD (check the current rate)
+GRID_EMISSION_KG_PER_KWH = 0.55 # ASSUMPTION: approximate grid CO2 factor for
+                                # Uzbekistan; replace with an official factor
+
+# ---------------------------------------------------------------------------
+# FIX module — SAMPLE canal sections (all values are illustrative)
+# ---------------------------------------------------------------------------
+WATER_VALUE_USD_PER_M3 = 0.01   # SAMPLE: value of one m3 of saved water
+
+SAMPLE_CANAL_SECTIONS = [
+    # A big leak on a gravity canal: lots of water, but no pumping energy in it.
+    dict(name="S1 Main canal, gravity (unlined)", length_km=12.0,
+         loss_m3_per_year=2_000_000, is_after_pump=False, cumulative_lift_m=0.0,
+         pump_efficiency=0.60, repair_cost_usd=400_000,
+         water_value_usd_per_m3=WATER_VALUE_USD_PER_M3),
+    # A smaller leak after a 50 m lift.
+    dict(name="S2 Lift canal after Pump Station 1", length_km=3.0,
+         loss_m3_per_year=400_000, is_after_pump=True, cumulative_lift_m=50.0,
+         pump_efficiency=0.60, repair_cost_usd=120_000,
+         water_value_usd_per_m3=WATER_VALUE_USD_PER_M3),
+    # An even smaller leak, but after two pump stages (90 m lifted in total).
+    dict(name="S3 Distributor after 2-stage lift", length_km=2.0,
+         loss_m3_per_year=250_000, is_after_pump=True, cumulative_lift_m=90.0,
+         pump_efficiency=0.55, repair_cost_usd=90_000,
+         water_value_usd_per_m3=WATER_VALUE_USD_PER_M3),
+    dict(name="S4 Branch canal, gravity", length_km=6.0,
+         loss_m3_per_year=900_000, is_after_pump=False, cumulative_lift_m=0.0,
+         pump_efficiency=0.60, repair_cost_usd=250_000,
+         water_value_usd_per_m3=WATER_VALUE_USD_PER_M3),
+    dict(name="S5 Flume after small booster pump", length_km=1.5,
+         loss_m3_per_year=120_000, is_after_pump=True, cumulative_lift_m=30.0,
+         pump_efficiency=0.65, repair_cost_usd=60_000,
+         water_value_usd_per_m3=WATER_VALUE_USD_PER_M3),
+]
+
+DISCLAIMER = (
+    "Demo with illustrative values; real savings must be verified in a pilot by "
+    "comparing the pump's electricity meter while confirming farmers receive the "
+    "same water."
+)

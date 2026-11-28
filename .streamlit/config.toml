@@ -1,0 +1,11 @@
+[theme]
+base = "light"
+primaryColor = "#1baf7a"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Visitors see only the error type, never tracebacks or file paths.
+# Full details still print in the terminal / Streamlit Cloud logs.
+showErrorDetails = "type"
