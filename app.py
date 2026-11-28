@@ -100,11 +100,17 @@ with sb.expander("📏 Baseline: today's pumping", expanded=True):
 with sb.expander("⚡ Pump, tariff and CO₂", expanded=True):
     lift = st.number_input("Pump lift (m) · SAMPLE", 1.0, 300.0, config.PUMP_LIFT_M, 1.0)
     pump_eff = st.slider("Pump efficiency (wire-to-water)", 0.3, 0.9, config.PUMP_EFFICIENCY, 0.01)
-    tariff = st.number_input("Tariff (UZS/kWh) · SAMPLE", 1, 10_000, config.TARIFF_UZS_PER_KWH, 50)
-    usd_rate = st.number_input("Exchange rate (UZS per USD) · SAMPLE", 1, 100_000,
-                               config.USD_RATE_UZS, 100)
-    emission = st.number_input("Grid emission factor (kg CO₂/kWh) · ASSUMPTION", 0.0, 1.5,
-                               config.GRID_EMISSION_KG_PER_KWH, 0.01)
+    tariff = st.number_input("Tariff (UZS/kWh)", 1, 10_000, config.TARIFF_UZS_PER_KWH, 50,
+                             help="Default: official base tariff for legal entities incl. VAT, "
+                                  "from 1 June 2026 (Resolution No. 243).")
+    usd_rate = st.number_input("Exchange rate (UZS per USD)", 1, 100_000, config.USD_RATE_UZS, 10,
+                               help=f"Default: Central Bank of Uzbekistan rate, {config.USD_RATE_DATE}.")
+    emission = st.number_input("Grid emission factor (kg CO₂/kWh)", 0.0, 1.5,
+                               config.GRID_EMISSION_KG_PER_KWH, 0.01, format="%.3f",
+                               help="Default: UNFCCC standardized baseline ASB0003 for Uzbekistan "
+                                    "(combined margin, 2013).")
+    st.caption("Defaults for tariff, exchange rate and CO₂ factor are official figures "
+               "(see Assumptions & Sources).")
     water_value = st.number_input("Water value for FIX (USD/m³) · SAMPLE", 0.0, 1.0,
                                   config.WATER_VALUE_USD_PER_M3, 0.005, format="%.3f")
     st.caption(f"Energy per m³ = {lift:.0f} ÷ (367 × {pump_eff:.2f}) = "
@@ -287,7 +293,7 @@ with tab_overview:
         "more than today, and (2) ranks canal repairs by electricity saved per dollar."
     )
     st.caption(f"Season results: real weather ({start} to {end}) + **SAMPLE** station values "
-               f"({fmt(area)} ha, {lift:.0f} m lift, {tariff:,} UZS/kWh). Illustrative, not measured.")
+               f"({fmt(area)} ha, {lift:.0f} m lift) and the official {tariff:,} UZS/kWh tariff. Illustrative, not measured.")
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Water saved (million m³)", f"{totals['saved_m3'] / 1e6:,.2f}", border=True,
@@ -295,13 +301,13 @@ with tab_overview:
     k2.metric("Electricity saved (MWh)", fmt(totals["saved_kwh"] / 1000), border=True,
               help=f"Saved water × {totals['kwh_per_m3']:.3f} kWh/m³")
     k3.metric("Money saved (million UZS)", f"{totals['saved_uzs'] / 1e6:,.0f}", border=True,
-              help="Electricity saved × tariff (SAMPLE)")
+              help="Electricity saved × tariff (official 2026 tariff for legal entities)")
     k4.metric("CO₂ avoided (t)", f"{totals['co2_avoided_t']:,.0f}", border=True,
-              help="Electricity saved × grid emission factor (ASSUMPTION)")
+              help="Electricity saved × grid emission factor (UNFCCC baseline for Uzbekistan)")
     k1.caption(f"{totals['saved_m3'] / totals['baseline_m3']:.1%} of baseline pumping")
     k2.caption(f"{fmt(totals['saved_kwh'])} kWh")
     k3.caption(f"≈ {fmt(totals['saved_usd'])} USD")
-    k4.caption(f"at {emission:.2f} kg CO₂/kWh")
+    k4.caption(f"at {emission:.3f} kg CO₂/kWh")
 
     st.warning(
         f"⚠ **{totals['shortage_days']} shortage days** (of {totals['irrigation_days']} irrigation days): "
@@ -429,6 +435,12 @@ with tab_sources:
         "- Allen, R.G. et al. (1998). *Crop evapotranspiration*, FAO Irrigation and Drainage Paper 56, "
         "Chapter 6, Tables 11–12. https://www.fao.org/4/x0490e/x0490e0b.htm\n"
         "- Open-Meteo Historical Weather API. https://open-meteo.com/en/docs/historical-weather-api\n"
+        "- Electricity tariff: Cabinet of Ministers of Uzbekistan, Resolution No. 243 of 15 May 2026 "
+        "(base tariff for legal entities 1,100 UZS/kWh incl. VAT from 1 June 2026).\n"
+        f"- Exchange rate: Central Bank of Uzbekistan official rate, {config.USD_RATE_DATE}. https://cbu.uz\n"
+        "- Grid emission factor: UNFCCC CDM standardized baseline ASB0003 v01.0, *Grid emission factor "
+        "for the Republic of Uzbekistan* (2013), Table 1. "
+        "https://cdm.unfccc.int/methodologies/standard_base/Standardized_Baseline_PSB005_ver01.0.pdf\n"
         "- Background figures (7 billion kWh/year, 0.40 vs 0.21 l/s/ha, 36 % canal losses) as quoted in "
         "the project brief; cite the original studies in the proposal."
     )

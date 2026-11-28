@@ -76,10 +76,23 @@ DESIGN_ALLOWANCE_L_S_HA = 0.40
 # ---------------------------------------------------------------------------
 PUMP_LIFT_M = 50.0              # SAMPLE: total pumping head of the station
 PUMP_EFFICIENCY = 0.60          # ASSUMPTION: older pump + motor set (wire-to-water)
-TARIFF_UZS_PER_KWH = 1_100      # SAMPLE: electricity tariff, UZS per kWh
-USD_RATE_UZS = 12_500           # SAMPLE: UZS per 1 USD (check the current rate)
-GRID_EMISSION_KG_PER_KWH = 0.55 # ASSUMPTION: approximate grid CO2 factor for
-                                # Uzbekistan; replace with an official factor
+# REAL: base electricity tariff for legal entities (tariff groups I, II, IV),
+# incl. VAT, in force from 1 June 2026 — Cabinet of Ministers Resolution
+# No. 243 of 15 May 2026 (raised from 1,000 UZS/kWh). Pumping stations of
+# water organisations may have a special tariff: check with the operator.
+TARIFF_UZS_PER_KWH = 1_100
+
+# REAL: Central Bank of Uzbekistan official rate on 24 November 2026
+# (12,002.93 UZS per USD), rounded. Update before submitting: cbu.uz
+USD_RATE_UZS = 12_003
+USD_RATE_DATE = "24 Nov 2026"
+
+# OFFICIAL but dated: UNFCCC CDM standardized baseline ASB0003 v01.0 "Grid
+# emission factor for the Republic of Uzbekistan" (approved 7 Oct 2013),
+# Table 1: combined margin for project activities other than wind and solar,
+# first crediting period = 0.532 tCO2/MWh (= kg CO2/kWh). Built on 2007–2011
+# data; the cautious (lower) end of published values for Uzbekistan.
+GRID_EMISSION_KG_PER_KWH = 0.532
 
 # ---------------------------------------------------------------------------
 # FIX module — SAMPLE canal sections (all values are illustrative)

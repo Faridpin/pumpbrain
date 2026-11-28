@@ -46,7 +46,10 @@ $env:PUMPBRAIN_OFFLINE = "1"; streamlit run app.py
 |---|---|---|
 | Daily ET0 and rain | **REAL** | [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) (`et0_fao_evapotranspiration`, `precipitation_sum`), no key needed |
 | Cotton Kc and stage lengths | **REAL** (published) | FAO-56, Chapter 6, Tables 11 and 12 |
-| Area, pump lift, tariff, exchange rate, canal sections, repair costs | **SAMPLE** | illustrative values in `config.py` |
+| Electricity tariff (1,100 UZS/kWh) | **REAL** | Base tariff for legal entities incl. VAT from 1 June 2026, Cabinet of Ministers Resolution No. 243 |
+| Exchange rate (12,003 UZS/USD) | **REAL** | Central Bank of Uzbekistan, 24 Nov 2026 (update before submitting) |
+| Grid emission factor (0.532 kg CO₂/kWh) | **REAL** (dated) | UNFCCC CDM standardized baseline ASB0003 for Uzbekistan (2013), combined margin |
+| Area, pump lift, canal sections, repair costs | **SAMPLE** | illustrative values in `config.py` |
 | Efficiencies, rain factor, pump efficiency, CO₂ factor, planting date | **ASSUMPTION** | working values that a pilot must confirm |
 
 Every default is in `config.py` with its source, and every value can be changed in the app

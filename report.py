@@ -12,6 +12,11 @@ import config
 FAO56 = "FAO-56 (Allen et al. 1998), Ch. 6"
 
 
+def _label(value: float, official_default: float) -> str:
+    """REAL while the official default is used; USER VALUE once changed in the sidebar."""
+    return "REAL" if abs(value - official_default) < 1e-9 else "USER VALUE"
+
+
 def assumptions_table(s: calc.PlanSettings, location: dict, baseline_mode: str,
                       water_value: float) -> pd.DataFrame:
     """Every input in use, with unit, label (REAL / SAMPLE / ASSUMPTION) and source."""
@@ -50,10 +55,17 @@ def assumptions_table(s: calc.PlanSettings, location: dict, baseline_mode: str,
         ("Pump efficiency", f"{s.pump_eff:.2f}", "–", "ASSUMPTION", "Older pump-motor set, wire-to-water"),
         ("Energy per m³", f"{calc.energy_per_m3(s.lift_m, s.pump_eff):.3f}", "kWh/m³", "–",
          "Calculated: lift ÷ (367 × efficiency)"),
-        ("Electricity tariff", f"{s.tariff_uzs:,.0f}", "UZS/kWh", "SAMPLE", "Illustrative tariff"),
-        ("Exchange rate", f"{s.usd_rate:,.0f}", "UZS per USD", "SAMPLE", "Check the current rate"),
-        ("Grid emission factor", f"{s.emission_kg_per_kwh:.2f}", "kg CO₂/kWh", "ASSUMPTION",
-         "Approximate; replace with an official factor"),
+        ("Electricity tariff", f"{s.tariff_uzs:,.0f}", "UZS/kWh",
+         _label(s.tariff_uzs, config.TARIFF_UZS_PER_KWH),
+         "Base tariff for legal entities incl. VAT from 1 June 2026 (Cabinet of Ministers "
+         "Resolution No. 243, 15 May 2026); pumping stations may have a special tariff"),
+        ("Exchange rate", f"{s.usd_rate:,.0f}", "UZS per USD",
+         _label(s.usd_rate, config.USD_RATE_UZS),
+         f"Central Bank of Uzbekistan official rate, {config.USD_RATE_DATE}"),
+        ("Grid emission factor", f"{s.emission_kg_per_kwh:.3f}", "kg CO₂/kWh",
+         _label(s.emission_kg_per_kwh, config.GRID_EMISSION_KG_PER_KWH),
+         "UNFCCC CDM standardized baseline ASB0003 v01.0 (2013), combined margin for "
+         "non-wind/solar projects; official but based on 2007–2011 data"),
         ("Water value (FIX)", f"{water_value:.3f}", "USD/m³", "SAMPLE", "Small illustrative value"),
         ("Canal sections (FIX)", "5 sections", "table", "SAMPLE", "Illustrative losses and repair costs"),
     ]
