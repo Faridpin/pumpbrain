@@ -1,6 +1,24 @@
 [theme]
+# Calm, light "engineering dashboard" look. One accent colour (water blue).
 base = "light"
-primaryColor = "#1baf7a"
+primaryColor = "#2a78d6"            # accent: buttons, active tab, PumpBrain plan
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f4f6f8" # very light grey panels
+textColor = "#2b2f36"               # dark grey, not pure black
+linkColor = "#1f62b3"
+borderColor = "#e2e5e9"
+dataframeHeaderBackgroundColor = "#f4f6f8"
+font = "sans-serif"
+headingFontWeights = 600
+headingFontSizes = ["2.1rem", "1.45rem", "1.2rem", "1.05rem"]
+baseRadius = "0.5rem"
+showWidgetBorder = true
+blueColor = "#2a78d6"
+greenColor = "#15a06e"
+
+[theme.sidebar]
+backgroundColor = "#f4f6f8"
+secondaryBackgroundColor = "#ffffff"
 
 [browser]
 gatherUsageStats = false

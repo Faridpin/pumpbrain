@@ -27,7 +27,7 @@ print(f"Recommended pumping          {t['recommended_m3_per_ha']:10.0f} m3/ha  "
 print(f"Baseline pumping (norm)      {t['baseline_m3_per_ha']:10.0f} m3/ha")
 print(f"Planned pumping              {t['planned_m3_per_ha']:10.0f} m3/ha")
 print(f"Saved water                  {t['saved_m3']:14,.0f} m3  "
-      f"({t['saved_m3'] / t['baseline_m3']:.1%} of baseline)")
+      f"({(t['saved_m3'] / t['baseline_m3'] if t['baseline_m3'] else 0):.1%} of baseline)")
 print(f"Saved electricity            {t['saved_kwh']:14,.0f} kWh "
       f"({t['kwh_per_m3']:.3f} kWh/m3)")
 print(f"Saving days                  {t['saving_days']:10d}")

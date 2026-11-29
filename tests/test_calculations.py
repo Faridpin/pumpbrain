@@ -186,6 +186,31 @@ def test_post_pump_section_outranks_big_gravity_leak_on_energy():
     assert losses[gravity_big] > losses[post_pump]
 
 
+def test_clean_sections_skips_rows_without_cost_or_loss():
+    raw = pd.DataFrame(config.SAMPLE_CANAL_SECTIONS)
+    raw.loc[2, "repair_cost_usd"] = 0            # free repair: cannot rank per USD
+    raw.loc[3, "loss_m3_per_year"] = np.nan      # half-filled new row
+    clean, skipped = calc.clean_sections(raw, 0.6)
+    assert skipped == 2
+    assert len(clean) == 3
+    assert (clean["repair_cost_usd"] > 0).all()
+
+
+def test_clean_sections_fills_names_and_unique_ids():
+    raw = pd.DataFrame(config.SAMPLE_CANAL_SECTIONS)
+    raw.loc[1, "name"] = raw.loc[0, "name"]      # duplicate name
+    raw.loc[4, "name"] = None                    # empty name
+    raw.loc[4, "pump_efficiency"] = np.nan
+    clean, _ = calc.clean_sections(raw, 0.6)
+    assert clean["section_id"].is_unique
+    assert clean.loc[4, "name"] == "Section 5"
+    assert clean.loc[4, "pump_efficiency"] == 0.6
+    # rankings can be joined one-to-one on section_id even with duplicate names
+    fx = calc.compute_fix_table(clean.assign(water_value_usd_per_m3=0.01), TARIFF_USD)
+    a, b = calc.rank_sections(fx, "Water only"), calc.rank_sections(fx, "Energy only")
+    assert len(a.merge(b, on="section_id")) == len(clean)
+
+
 def test_combined_scores_between_0_and_1():
     ranked = calc.rank_sections(sample_fix(), "Combined", energy_weight=0.7)
     assert ranked["score"].between(0, 1).all()

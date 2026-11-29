@@ -29,7 +29,7 @@ def default_csv_path() -> Path:
 
 
 def fetch_open_meteo(lat: float, lon: float, start: date, end: date,
-                     timeout: float = 20.0) -> pd.DataFrame:
+                     timeout: float = 10.0) -> pd.DataFrame:
     """
     Download daily ET0 (FAO Penman-Monteith, mm) and rain (mm) from Open-Meteo.
     Raises an exception if the request fails or the answer looks wrong.
@@ -89,11 +89,14 @@ def load_weather(lat: float, lon: float, start: date, end: date) -> tuple[pd.Dat
     try:
         df = fetch_open_meteo(lat, lon, start, end)
         df, filled = clean_weather(df)
-        try:  # saving is optional (read-only disks are fine)
-            DATA_DIR.mkdir(exist_ok=True)
-            df.to_csv(path, index=False)
-        except OSError:
-            pass
+        # Save an offline copy once. An existing CSV (e.g. the committed default)
+        # is never overwritten, so the repo file and the demo numbers stay stable.
+        if not path.exists():
+            try:  # saving is optional (read-only disks are fine)
+                DATA_DIR.mkdir(exist_ok=True)
+                df.to_csv(path, index=False)
+            except OSError:
+                pass
         note = "Live data from Open-Meteo Historical Weather API."
         if filled:
             note += f" {filled} missing values were filled."

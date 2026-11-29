@@ -225,6 +225,34 @@ def season_totals(df: pd.DataFrame, s: PlanSettings) -> dict:
 RANK_MODES = ("Energy only", "Water only", "Combined")
 
 
+def clean_sections(sections: pd.DataFrame, default_pump_eff: float) -> tuple[pd.DataFrame, int]:
+    """
+    Tidy the editable canal table before ranking.
+
+    - Rows without a loss or without a repair cost above 0 cannot be ranked
+      per dollar, so they are skipped (and counted).
+    - Empty names get "Section N"; empty numbers get safe defaults.
+    - Adds section_id, a unique key (names may repeat).
+    Returns (clean table, number of skipped rows).
+    """
+    df = sections.copy()
+    for col in ["loss_m3_per_year", "repair_cost_usd", "length_km", "cumulative_lift_m",
+                "pump_efficiency"]:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    complete = df["loss_m3_per_year"].notna() & (df["repair_cost_usd"] > 0)
+    skipped = int((~complete).sum())
+    df = df[complete].reset_index(drop=True)
+
+    names = df["name"].fillna("").astype(str).str.strip()
+    df["name"] = [n if n else f"Section {i + 1}" for i, n in enumerate(names)]
+    df["is_after_pump"] = df["is_after_pump"].fillna(False).astype(bool)
+    df["pump_efficiency"] = df["pump_efficiency"].where(df["pump_efficiency"] > 0, default_pump_eff)
+    df["length_km"] = df["length_km"].fillna(0.0)
+    df["cumulative_lift_m"] = df["cumulative_lift_m"].fillna(0.0)
+    df["section_id"] = np.arange(len(df))
+    return df, skipped
+
+
 def compute_fix_table(sections: pd.DataFrame, tariff_usd_per_kwh: float) -> pd.DataFrame:
     """
     Add energy, cost and payback columns to the canal-section table.
