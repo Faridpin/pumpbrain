@@ -43,6 +43,16 @@ def tag(label: str) -> str:
     return f":gray[{label}]"
 
 
+def kpi_card(col, label: str, value: str, unit: str, detail: str = "", help: str | None = None):
+    """
+    KPI card: a short label (never cut off, even on medium screens), the big number,
+    then its unit and one detail line inside the same bordered card.
+    """
+    with col.container(border=True):
+        st.metric(label, value, help=help)
+        st.caption(f"**{unit}**" + (f"  \n{detail}" if detail else ""))
+
+
 def chart_title(text: str, note: str = ""):
     """Chart titles state the message; shown above the chart, not inside it."""
     st.markdown(f"##### {text}")
@@ -405,26 +415,18 @@ with tab_overview:
     pct_saved = totals["saved_pct_of_baseline"]
     best = config.PUMP_EFF_BEST
     k1, k2, k3, k4 = st.columns(4)
-    with k1:
-        st.metric("Water saved (million m³)", fmt(totals["saved_m3"] / 1e6, 2), border=True,
-                  help="Baseline pumping minus planned pumping, summed over the season.")
-        st.caption(f"**{pct_saved:.1%}** of baseline pumping")
-    with k2:
-        st.metric("Electricity saved (MWh)", fmt(totals["saved_kwh"] / 1000), border=True,
-                  help=f"Water saved × {totals['kwh_per_m3']:.3f} kWh/m³ "
-                       f"(pump efficiency {pump_eff:.2f} from the sidebar). The range runs from "
-                       f"a good pump (efficiency {best}) to the sidebar efficiency.")
-        st.caption(f"Range {fmt(totals['saved_kwh_low'] / 1000)}–"
-                   f"{fmt(totals['saved_kwh_high'] / 1000)} MWh "
-                   f"(pump efficiency {best} to {pump_eff:.2f})")
-    with k3:
-        st.metric("Money saved (million UZS)", fmt(totals["saved_uzs"] / 1e6), border=True,
-                  help="Electricity saved × tariff")
-        st.caption(f"≈ {fmt(totals['saved_usd'])} USD")
-    with k4:
-        st.metric("CO₂ avoided (t CO₂)", fmt(totals["co2_avoided_t"]), border=True,
-                  help="Electricity saved × grid emission factor")
-        st.caption(f"at {emission:.3f} kg CO₂/kWh")
+    kpi_card(k1, "Water saved", fmt(totals["saved_m3"] / 1e6, 2), "million m³",
+             f"{pct_saved:.1%} of baseline",
+             help="Baseline pumping minus planned pumping, summed over the season.")
+    kpi_card(k2, "Energy saved", fmt(totals["saved_kwh"] / 1000), "MWh electricity",
+             f"range {fmt(totals['saved_kwh_low'] / 1000)}–{fmt(totals['saved_kwh_high'] / 1000)} MWh",
+             help=f"Water saved × {totals['kwh_per_m3']:.3f} kWh/m³ (pump efficiency "
+                  f"{pump_eff:.2f} from the sidebar). The range runs from a good pump "
+                  f"(efficiency {best}) to the sidebar efficiency.")
+    kpi_card(k3, "Money saved", fmt(totals["saved_uzs"] / 1e6), "million UZS",
+             f"≈ {fmt(totals['saved_usd'])} USD", help="Electricity saved × tariff")
+    kpi_card(k4, "CO₂ avoided", fmt(totals["co2_avoided_t"]), "t CO₂",
+             f"at {emission:.3f} kg/kWh", help="Electricity saved × grid emission factor")
 
     if totals["shortage_days"]:
         st.warning(
@@ -484,13 +486,14 @@ with tab_plan:
 
     st.markdown("**Season totals per hectare**")
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Net crop need (m³/ha)", fmt(totals["net_need_m3_per_ha"]), border=True)
-    c2.metric("Need at the pump (m³/ha)", fmt(totals["recommended_m3_per_ha"]), border=True,
-              help=f"Net need ÷ (field {field_eff:.2f} × canal {canal_eff:.2f})")
-    c3.metric("Baseline today (m³/ha)", fmt(totals["baseline_m3_per_ha"]), border=True)
-    c4.metric("PumpBrain plan (m³/ha)", fmt(totals["planned_m3_per_ha"]), border=True,
-              delta=f"-{fmt(totals['baseline_m3_per_ha'] - totals['planned_m3_per_ha'])} m³/ha",
-              delta_color="inverse")
+    kpi_card(c1, "Net crop need", fmt(totals["net_need_m3_per_ha"]), "m³/ha",
+             "at the root zone")
+    kpi_card(c2, "Need at pump", fmt(totals["recommended_m3_per_ha"]), "m³/ha",
+             "incl. losses",
+             help=f"Net need ÷ (field {field_eff:.2f} × canal {canal_eff:.2f})")
+    kpi_card(c3, "Baseline", fmt(totals["baseline_m3_per_ha"]), "m³/ha", "today's pumping")
+    kpi_card(c4, "PumpBrain plan", fmt(totals["planned_m3_per_ha"]), "m³/ha",
+             f"{fmt(totals['baseline_m3_per_ha'] - totals['planned_m3_per_ha'])} less")
 
     with st.expander(f"Shortage days ({totals['shortage_days']}): need above the baseline",
                      icon=":material/warning:"):
