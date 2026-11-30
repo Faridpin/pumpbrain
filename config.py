@@ -66,9 +66,24 @@ FIELD_EFFICIENCY = 0.60         # ASSUMPTION: typical furrow irrigation
 CANAL_EFFICIENCY = 0.64         # ASSUMPTION: about 36 % canal losses (national
                                 # figure for unlined canals quoted in the brief)
 
-# Fixed design norm used as today's pumping (the BASELINE)
-# Source quoted in the brief: one study found design allowance 0.40 l/s/ha vs
-# 0.21 l/s/ha actually required. 0.40 l/s/ha = 34.56 m3/ha/day.
+# ---------------------------------------------------------------------------
+# BASELINE = today's pumping. Three types (sidebar):
+#   "peak"    Fixed schedule (peak-sized) — DEFAULT
+#   "flat"    Flat design norm (DESIGN_ALLOWANCE_L_S_HA every irrigation day)
+#   "monthly" Monthly schedule typed in by the user
+# ---------------------------------------------------------------------------
+DEFAULT_BASELINE_TYPE = "peak"
+
+# Peak-sized schedule: real stations run a fixed schedule sized for peak summer
+# demand, so they over-pump in spring, autumn and after rain. Rule: baseline per
+# ha per day = AVERAGE recommended pumping (net need / (field eff x canal eff))
+# over the peak period below, applied as a constant to every irrigation day.
+PEAK_PERIOD = ((6, 1), (8, 31))   # (month, day) from 1 June to 31 August
+PEAK_BASELINE_LABEL = ("SAMPLE baseline: fixed schedule sized for peak demand. "
+                       "A real pilot uses the station's own meter data.")
+
+# Fixed design norm. Source quoted in the brief: one study found design
+# allowance 0.40 l/s/ha vs 0.21 l/s/ha actually required. 0.40 l/s/ha = 34.56 m3/ha/day.
 DESIGN_ALLOWANCE_L_S_HA = 0.40
 
 # ---------------------------------------------------------------------------
@@ -76,16 +91,20 @@ DESIGN_ALLOWANCE_L_S_HA = 0.40
 # ---------------------------------------------------------------------------
 PUMP_LIFT_M = 50.0              # SAMPLE: total pumping head of the station
 PUMP_EFFICIENCY = 0.60          # ASSUMPTION: older pump + motor set (wire-to-water)
+# Range shown for electricity saved: efficiency 0.8 (good pump, fewer kWh per m3
+# = LOW estimate) to 0.6 (older pump, more kWh per m3 = HIGH estimate).
+PUMP_EFF_RANGE = (0.8, 0.6)
 # REAL: base electricity tariff for legal entities (tariff groups I, II, IV),
 # incl. VAT, in force from 1 June 2026 — Cabinet of Ministers Resolution
 # No. 243 of 15 May 2026 (raised from 1,000 UZS/kWh). Pumping stations of
 # water organisations may have a special tariff: check with the operator.
 TARIFF_UZS_PER_KWH = 1_100
 
-# REAL: Central Bank of Uzbekistan official rate on 24 November 2026
-# (12,002.93 UZS per USD), rounded. Update before submitting: cbu.uz
-USD_RATE_UZS = 12_003
-USD_RATE_DATE = "24 Nov 2026"
+# REAL: Central Bank of Uzbekistan official rate dated 28 November 2026
+# (12,017.70 UZS per USD), the latest published rate as checked on
+# 30 November 2026 via cbu.uz/en/arkhiv-kursov-valyut/json/USD/. Rounded.
+USD_RATE_UZS = 12_018
+USD_RATE_DATE = "28 Nov 2026"
 
 # OFFICIAL but dated: UNFCCC CDM standardized baseline ASB0003 v01.0 "Grid
 # emission factor for the Republic of Uzbekistan" (approved 7 Oct 2013),

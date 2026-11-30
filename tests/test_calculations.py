@@ -68,6 +68,7 @@ def simple_settings(**overrides):
         kc_ini=1.0, kc_mid=1.0, kc_end=1.0,
         rain_eff_factor=0.75, area_ha=100,
         field_eff=0.5, canal_eff=0.5,      # recommended = 4 x net need
+        baseline_type="flat",              # flat norm: easy numbers
         design_allowance_l_s_ha=0.40,      # baseline = 3,456 m3/day for 100 ha
     )
     for key, value in overrides.items():
@@ -121,7 +122,7 @@ def test_low_need_day_saves_baseline_minus_recommended():
 def test_monthly_baseline_schedule():
     # Season runs 3 Apr - 8 Apr; give April 0.80 l/s/ha instead of the flat 0.40
     weather = make_weather(et0=[0] * 8, rain=[0] * 8)
-    s = simple_settings(monthly_allowance_l_s_ha={4: 0.80})
+    s = simple_settings(baseline_type="monthly", monthly_allowance_l_s_ha={4: 0.80})
     df = calc.compute_daily_plan(weather, s)
     in_season = df[df["in_season"]]
     assert np.allclose(in_season["baseline_m3"], 0.80 * 86.4 * 100)
@@ -130,9 +131,70 @@ def test_monthly_baseline_schedule():
 
 def test_monthly_baseline_falls_back_to_flat_norm():
     weather = make_weather(et0=[0] * 8, rain=[0] * 8)
-    s = simple_settings(monthly_allowance_l_s_ha={7: 0.90})  # no April entry
+    s = simple_settings(baseline_type="monthly", monthly_allowance_l_s_ha={7: 0.90})  # no April
     df = calc.compute_daily_plan(weather, s)
     assert np.allclose(df.loc[df["in_season"], "baseline_m3"], 3_456)
+
+
+# ---------------------------------------------------------------------------
+# Peak-sized baseline (fixed schedule sized for 1 June – 31 August demand)
+# ---------------------------------------------------------------------------
+def summer_weather():
+    """1 Apr – 30 Sep. ET0 2 mm off-peak; June 4, July 8, August 6 mm. No rain."""
+    dates = pd.date_range("2026-04-01", "2026-09-30", freq="D")
+    et0 = np.select([dates.month == 6, dates.month == 7, dates.month == 8], [4.0, 8.0, 6.0], 2.0)
+    return pd.DataFrame({"date": dates, "et0_mm": et0, "rain_mm": 0.0})
+
+
+def peak_settings():
+    # Kc = 1 for the whole 183-day season (1 Apr – 30 Sep); recommended = 40 x ET0 m3/ha/day
+    return simple_settings(baseline_type="peak", planting_date=date(2026, 4, 1),
+                           stage_days=(40, 40, 50, 53))
+
+
+def test_peak_sized_baseline_is_average_peak_need_on_every_irrigation_day():
+    s = peak_settings()
+    df = calc.compute_daily_plan(summer_weather(), s)
+    peak_avg_mm = (30 * 4 + 31 * 8 + 31 * 6) / 92             # 6.02 mm/day
+    expected_m3_ha_day = peak_avg_mm * 10 / (0.5 * 0.5)         # need at the pump
+    season = df[df["in_season"]]
+    assert len(season) == 183
+    assert np.allclose(season["baseline_m3"], expected_m3_ha_day * s.area_ha)  # constant
+    assert np.allclose(season["allowance_l_s_ha"], expected_m3_ha_day / 86.4)
+    totals = calc.season_totals(df, s)
+    assert totals["baseline_type_used"] == "peak"
+    assert totals["peak_days"] == 92
+    assert totals["shortage_days"] == 31                       # only July is above average
+    assert totals["saving_days"] == 183 - 31
+    assert (df["planned_m3"] <= df["baseline_m3"] + 1e-9).all()
+
+
+def test_peak_sized_baseline_falls_back_to_flat_without_summer_days():
+    s = simple_settings(baseline_type="peak")                  # season 3–8 April only
+    df = calc.compute_daily_plan(make_weather(et0=[3] * 8, rain=[0] * 8), s)
+    assert np.allclose(df.loc[df["in_season"], "baseline_m3"], 3_456)
+    assert calc.season_totals(df, s)["baseline_type_used"] == "flat"
+
+
+def test_peak_sized_never_pumps_more_than_baseline_random_weather():
+    rng = np.random.default_rng(1)
+    dates = pd.date_range("2026-04-01", "2026-10-31", freq="D")
+    weather = pd.DataFrame({"date": dates, "et0_mm": rng.uniform(0, 10, len(dates)),
+                            "rain_mm": rng.uniform(0, 15, len(dates))})
+    s = calc.PlanSettings()                                     # real defaults: peak-sized
+    df = calc.compute_daily_plan(weather, s)
+    assert (df["planned_m3"] <= df["baseline_m3"] + 1e-9).all()
+    assert (df["saved_m3"] >= 0).all()
+    assert (df.loc[df["shortage"], "saved_m3"] == 0).all()     # shortages never count as savings
+
+
+def test_kwh_range_uses_pump_efficiency_0_8_and_0_6():
+    s = peak_settings()
+    t = calc.season_totals(calc.compute_daily_plan(summer_weather(), s), s)
+    assert t["saved_kwh_low"] == pytest.approx(t["saved_m3"] * s.lift_m / (367 * 0.8))
+    assert t["saved_kwh_high"] == pytest.approx(t["saved_m3"] * s.lift_m / (367 * 0.6))
+    assert t["saved_kwh_low"] < t["saved_kwh_high"]
+    assert t["saved_pct_of_baseline"] == pytest.approx(t["saved_m3"] / t["baseline_m3"])
 
 
 def test_season_totals_counts():

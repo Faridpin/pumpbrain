@@ -17,17 +17,48 @@ def _label(value: float, official_default: float) -> str:
     return "REAL" if abs(value - official_default) < 1e-9 else "USER VALUE"
 
 
-def assumptions_table(s: calc.PlanSettings, location: dict, baseline_mode: str,
+def baseline_row(s: calc.PlanSettings, totals: dict) -> tuple:
+    """The baseline line of the assumptions table (depends on the baseline type used)."""
+    used = totals["baseline_type_used"]
+    if used == "peak":
+        l_s_ha = totals["baseline_l_s_ha"]
+        (m1, d1), (m2, d2) = config.PEAK_PERIOD
+        return ("Baseline: fixed schedule (peak-sized)",
+                f"{l_s_ha:.2f} (= {calc.l_s_ha_to_m3_ha_day(l_s_ha):.1f} m³/ha/day)", "l/s/ha",
+                "SAMPLE",
+                f"{config.PEAK_BASELINE_LABEL} Average need at the pump, "
+                f"{d1} {date(2000, m1, 1):%b} – {d2} {date(2000, m2, 1):%b}, on every irrigation day.")
+    if used == "monthly" and s.monthly_allowance_l_s_ha:
+        sched = ", ".join(f"{date(2000, m, 1):%b} {v:.2f}"
+                          for m, v in sorted(s.monthly_allowance_l_s_ha.items()))
+        return ("Baseline: monthly schedule", sched, "l/s/ha", "SAMPLE",
+                "Entered in the sidebar; a real pilot uses the station's own meter data")
+    note = "Design allowance 0.40 l/s/ha from a cited study"
+    if s.baseline_type == "peak":
+        note += " (used because the dates contain no peak-period days)"
+    return ("Baseline: flat design norm",
+            f"{s.design_allowance_l_s_ha:.2f} (= "
+            f"{calc.l_s_ha_to_m3_ha_day(s.design_allowance_l_s_ha):.2f} m³/ha/day)",
+            "l/s/ha", "ASSUMPTION", note)
+
+
+def baseline_sentence(s: calc.PlanSettings, totals: dict) -> str:
+    """One sentence naming the baseline in use, for the summary."""
+    used = totals["baseline_type_used"]
+    if used == "peak":
+        l_s_ha = totals["baseline_l_s_ha"]
+        return (f"fixed schedule (peak-sized), {l_s_ha:.2f} l/s/ha "
+                f"({calc.l_s_ha_to_m3_ha_day(l_s_ha):.1f} m³/ha per day). "
+                f"{config.PEAK_BASELINE_LABEL}")
+    if used == "monthly":
+        return "monthly schedule entered by the user (SAMPLE)."
+    return f"flat design norm, {s.design_allowance_l_s_ha:.2f} l/s/ha (ASSUMPTION)."
+
+
+def assumptions_table(s: calc.PlanSettings, location: dict, totals: dict,
                       water_value: float) -> pd.DataFrame:
     """Every input in use, with unit, label (REAL / SAMPLE / ASSUMPTION) and source."""
     l_ini, l_dev, l_mid, l_late = s.stage_days
-    if s.monthly_allowance_l_s_ha:
-        sched = ", ".join(f"{date(2000, m, 1):%b} {v:.2f}"
-                          for m, v in sorted(s.monthly_allowance_l_s_ha.items()))
-        baseline_value = f"Monthly: {sched}"
-    else:
-        baseline_value = f"{s.design_allowance_l_s_ha:.2f} (= "\
-                         f"{calc.l_s_ha_to_m3_ha_day(s.design_allowance_l_s_ha):.2f} m³/ha/day)"
 
     rows = [
         ("Weather: ET0 and rain", "daily", "mm/day", "REAL",
@@ -49,8 +80,7 @@ def assumptions_table(s: calc.PlanSettings, location: dict, baseline_mode: str,
         ("Field application efficiency", f"{s.field_eff:.2f}", "–", "ASSUMPTION", "Typical furrow irrigation"),
         ("Canal conveyance efficiency", f"{s.canal_eff:.2f}", "–", "ASSUMPTION",
          "≈36 % losses in unlined canals (national figure in the brief)"),
-        ("Baseline (today's pumping)", baseline_value, "l/s/ha", "SAMPLE" if baseline_mode != "Flat" else "ASSUMPTION",
-         "Design allowance 0.40 l/s/ha from a cited study; a monthly schedule must come from the station"),
+        baseline_row(s, totals),
         ("Pump lift", f"{s.lift_m:.0f}", "m", "SAMPLE", "Illustrative station head"),
         ("Pump efficiency", f"{s.pump_eff:.2f}", "–", "ASSUMPTION", "Older pump-motor set, wire-to-water"),
         ("Energy per m³", f"{calc.energy_per_m3(s.lift_m, s.pump_eff):.3f}", "kWh/m³", "–",
@@ -82,16 +112,20 @@ def summary_markdown(t: dict, s: calc.PlanSettings, assumptions: pd.DataFrame,
         "",
         f"Weather: {weather_note}",
         "",
-        "## PLAN module: season totals",
+        f"## PLAN module: season totals for one sample station of {s.area_ha:,.0f} ha",
+        "",
+        f"Baseline: {baseline_sentence(s, t)}",
         "",
         "| Result | Value |",
         "|---|---|",
         f"| Irrigation days | {t['irrigation_days']} days |",
         f"| Net crop need | {t['net_need_m3_per_ha']:,.0f} m³/ha |",
-        f"| Baseline pumping (today's norm) | {t['baseline_m3_per_ha']:,.0f} m³/ha |",
+        f"| Baseline pumping (today) | {t['baseline_m3_per_ha']:,.0f} m³/ha |",
         f"| Planned pumping (PumpBrain) | {t['planned_m3_per_ha']:,.0f} m³/ha |",
-        f"| Water saved | {t['saved_m3']:,.0f} m³ |",
-        f"| Electricity saved | {t['saved_kwh']:,.0f} kWh |",
+        f"| Water saved | {t['saved_m3']:,.0f} m³ ({t['saved_pct_of_baseline']:.1%} of baseline pumping) |",
+        f"| Electricity saved | {t['saved_kwh']:,.0f} kWh (range {t['saved_kwh_low']:,.0f}–"
+        f"{t['saved_kwh_high']:,.0f} kWh for pump efficiency "
+        f"{config.PUMP_EFF_RANGE[0]}–{config.PUMP_EFF_RANGE[1]}) |",
         f"| Money saved | {t['saved_uzs']:,.0f} UZS (≈ {t['saved_usd']:,.0f} USD) |",
         f"| CO₂ avoided | {t['co2_avoided_t']:,.1f} t |",
         f"| Saving days | {t['saving_days']} days |",

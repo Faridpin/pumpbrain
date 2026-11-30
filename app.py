@@ -10,6 +10,7 @@ Layout of this file:
 Look and feel: .streamlit/config.toml (theme) and charts.py (chart style).
 """
 
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -51,6 +52,10 @@ def chart_title(text: str, note: str = ""):
 
 def nice_date(d: date) -> str:
     return f"{d.day} {d:%b %Y}"
+
+
+def nice_day(d: date) -> str:
+    return f"{d.day} {d:%b}"
 
 
 # ===========================================================================
@@ -98,14 +103,20 @@ with sb.expander("Water & efficiencies", expanded=True):
     canal_eff = st.slider(f"Canal efficiency {tag('ASSUMPTION')}", 0.3, 1.0,
                           config.CANAL_EFFICIENCY, 0.01)
 
+BASELINE_NAMES = {"peak": "Fixed schedule (peak-sized)", "flat": "Flat design norm",
+                  "monthly": "Monthly schedule"}
+
 with sb.expander("Baseline: today's pumping", expanded=True):
-    baseline_mode = st.radio("Type", ["Flat", "Monthly"], horizontal=True,
-                             format_func=lambda m: {"Flat": "Flat norm",
-                                                    "Monthly": "Monthly schedule"}[m])
-    flat_allowance = st.number_input(f"Design allowance (l/s/ha) {tag('ASSUMPTION')}", 0.05, 3.0,
-                                     config.DESIGN_ALLOWANCE_L_S_HA, 0.01, format="%.2f")
+    baseline_mode = st.radio("Type", list(BASELINE_NAMES), index=0,
+                             format_func=BASELINE_NAMES.get)
+    peak_info = st.empty()  # filled after the calculation (needs the weather)
+    flat_allowance = config.DESIGN_ALLOWANCE_L_S_HA
+    if baseline_mode != "peak":
+        flat_allowance = st.number_input(f"Design allowance (l/s/ha) {tag('ASSUMPTION')}",
+                                         0.05, 3.0, config.DESIGN_ALLOWANCE_L_S_HA, 0.01,
+                                         format="%.2f")
     monthly = None
-    if baseline_mode == "Monthly":
+    if baseline_mode == "monthly":
         months = sorted({d.month for d in pd.date_range(start, end)})
         sched = pd.DataFrame({"Month": [date(2000, m, 1).strftime("%B") for m in months],
                               "l/s/ha": [flat_allowance] * len(months)})
@@ -118,8 +129,9 @@ with sb.expander("Baseline: today's pumping", expanded=True):
                    zip(months, edited["l/s/ha"].fillna(flat_allowance))}
         st.caption("SAMPLE until you enter the station's real schedule "
                    "(starts filled with the flat norm).")
-    st.caption(f"{flat_allowance:.2f} l/s/ha = "
-               f"{calc.l_s_ha_to_m3_ha_day(flat_allowance):.2f} m³/ha per day")
+    if baseline_mode != "peak":
+        st.caption(f"{flat_allowance:.2f} l/s/ha = "
+                   f"{calc.l_s_ha_to_m3_ha_day(flat_allowance):.2f} m³/ha per day")
 
 with sb.expander("Pump", expanded=True):
     lift = st.number_input(f"Pump lift (m) {tag('SAMPLE')}", 1.0, 300.0, config.PUMP_LIFT_M, 1.0)
@@ -146,7 +158,8 @@ with sb.expander("Prices & CO₂", expanded=True):
 settings = calc.PlanSettings(
     planting_date=planting, stage_days=(int(l_ini), int(l_dev), int(l_mid), int(l_late)),
     kc_ini=kc_ini, kc_mid=kc_mid, kc_end=kc_end, rain_eff_factor=rain_eff, area_ha=area,
-    field_eff=field_eff, canal_eff=canal_eff, design_allowance_l_s_ha=flat_allowance,
+    field_eff=field_eff, canal_eff=canal_eff, baseline_type=baseline_mode,
+    design_allowance_l_s_ha=flat_allowance,
     monthly_allowance_l_s_ha=monthly, lift_m=lift, pump_eff=pump_eff, tariff_uzs=tariff,
     usd_rate=usd_rate, emission_kg_per_kwh=emission,
 )
@@ -163,6 +176,26 @@ except RuntimeError as error:
 
 daily = calc.compute_daily_plan(weather, settings)
 totals = calc.season_totals(daily, settings)
+
+# One-line description of the baseline in use (sidebar, Overview, summary)
+peak_from, peak_to = (date(2000, m, d) for m, d in config.PEAK_PERIOD)
+peak_span = f"{nice_day(peak_from)} – {nice_day(peak_to)}"  # "1 Jun – 31 Aug"
+if totals["baseline_type_used"] == "peak":
+    baseline_text = (f"{config.PEAK_BASELINE_LABEL} "
+                     f"({totals['baseline_l_s_ha']:.2f} l/s/ha = average need at the pump, "
+                     f"{peak_span}.)")
+    peak_info.caption(f":gray[{config.PEAK_BASELINE_LABEL}]  \n"
+                      f"= **{totals['baseline_l_s_ha']:.2f} l/s/ha** "
+                      f"({calc.l_s_ha_to_m3_ha_day(totals['baseline_l_s_ha']):,.1f} m³/ha per day): "
+                      f"average need at the pump, {peak_span}, on every irrigation day.")
+elif baseline_mode == "peak":  # no summer days in the data -> flat fallback
+    baseline_text = f"Flat design norm {flat_allowance:.2f} l/s/ha (no {peak_span} days in the data)."
+    peak_info.caption(f":orange[No {peak_span} days in the selected dates: using the flat "
+                      f"{flat_allowance:.2f} l/s/ha norm instead.]")
+elif baseline_mode == "monthly":
+    baseline_text = "SAMPLE baseline: monthly schedule entered in the sidebar."
+else:
+    baseline_text = f"Flat design norm {flat_allowance:.2f} l/s/ha (ASSUMPTION)."
 offline = "not reachable" in weather_note
 used_default = "saved default" in weather_note  # offline AND nothing saved for this choice
 
@@ -323,7 +356,7 @@ with tab_fix:
 # ---------------------------------------------------------------------------
 # results_summary.md (used by the download buttons)
 # ---------------------------------------------------------------------------
-assumptions = report.assumptions_table(settings, location, baseline_mode, water_value)
+assumptions = report.assumptions_table(settings, location, totals, water_value)
 summary_md = report.summary_markdown(totals, settings, assumptions, weather_note, top_fix)
 
 
@@ -355,19 +388,25 @@ with tab_overview:
         "PumpBrain compares the water crops **need**, the water **pumped** and the water "
         "**delivered**, then plans pumping to follow need and ranks canal repairs by energy saved."
     )
-    st.caption(f"Season results with real weather and SAMPLE station values "
-               f"({fmt(area)} ha, {lift:.0f} m lift). Illustrative, not measured.")
+    st.markdown(f"**Season results for one sample station of {fmt(area)} ha**")
+    st.caption(f"Real weather + SAMPLE station values ({lift:.0f} m lift). "
+               f"Baseline: {baseline_text} Illustrative, not measured.")
 
-    pct_saved = totals["saved_m3"] / totals["baseline_m3"] if totals["baseline_m3"] else 0.0
+    pct_saved = totals["saved_pct_of_baseline"]
+    eff_lo, eff_hi = config.PUMP_EFF_RANGE
     k1, k2, k3, k4 = st.columns(4)
     with k1:
         st.metric("Water saved (million m³)", fmt(totals["saved_m3"] / 1e6, 2), border=True,
                   help="Baseline pumping minus planned pumping, summed over the season.")
-        st.caption(f"{pct_saved:.1%} of today's pumping")
+        st.caption(f"**{pct_saved:.1%}** of baseline pumping")
     with k2:
         st.metric("Electricity saved (MWh)", fmt(totals["saved_kwh"] / 1000), border=True,
-                  help=f"Water saved × {totals['kwh_per_m3']:.3f} kWh/m³")
-        st.caption(f"{fmt(totals['saved_kwh'])} kWh")
+                  help=f"Water saved × {totals['kwh_per_m3']:.3f} kWh/m³ "
+                       f"(pump efficiency {pump_eff:.2f}). The range uses pump efficiency "
+                       f"{eff_lo} (low) to {eff_hi} (high).")
+        st.caption(f"Range {fmt(totals['saved_kwh_low'] / 1000)}–"
+                   f"{fmt(totals['saved_kwh_high'] / 1000)} MWh "
+                   f"(pump efficiency {eff_lo}–{eff_hi})")
     with k3:
         st.metric("Money saved (million UZS)", fmt(totals["saved_uzs"] / 1e6), border=True,
                   help="Electricity saved × tariff")
@@ -380,14 +419,14 @@ with tab_overview:
     if totals["shortage_days"]:
         st.warning(
             f"**{totals['shortage_days']} of {totals['irrigation_days']} days: crops may need more "
-            f"water than the norm gives** (gap {fmt(totals['shortage_gap_m3'] / 1e6, 1)} million m³). "
+            f"water than the baseline gives** (gap {fmt(totals['shortage_gap_m3'] / 1e6, 1)} million m³). "
             "PumpBrain keeps today's pumping on these days. They are a warning, not a saving.",
             icon=":material/warning:")
     else:
-        st.caption("No shortage days: the norm covers crop need on every irrigation day.")
+        st.caption("No shortage days: the baseline covers crop need on every irrigation day.")
 
     chart_title(f"PumpBrain pumps {pct_saved:.0%} less water over the season" if totals["saved_m3"]
-                else "No savings with these settings: crop need is above the norm every day",
+                else "No savings with these settings: crop need is above the baseline every day",
                 "Season totals. Delivered = pumped × canal efficiency.")
     left, right = st.columns([3, 2], gap="large")
     with left:
@@ -418,17 +457,17 @@ with tab_plan:
         st.caption(f"TOMORROW'S PLAN · illustrative, based on {last['date']:%d %B %Y} "
                    "(last crop day in the data; a real system would use a forecast)")
         if last["shortage"]:
-            st.markdown(f"#### Keep the norm: pump {fmt(last['planned_m3'])} m³")
+            st.markdown(f"#### Keep the baseline: pump {fmt(last['planned_m3'])} m³")
             st.markdown(f":orange[**Warning:**] crops may need about "
-                        f"**{fmt(last['shortage_gap_m3'])} m³ more** than the norm gives.")
+                        f"**{fmt(last['shortage_gap_m3'])} m³ more** than the baseline gives.")
         else:
             st.markdown(f"#### Pump {fmt(last['planned_m3'])} m³")
-            st.markdown(f"That is **{fmt(last['saved_m3'])} m³ less** than the norm "
+            st.markdown(f"That is **{fmt(last['saved_m3'])} m³ less** than the baseline "
                         f"({fmt(last['baseline_m3'])} m³) and saves about "
                         f"**{fmt(last['saved_kwh'])} kWh**.")
 
     chart_title(f"PumpBrain cuts pumping on {totals['saving_days']} low-need days"
-                + (" and keeps the norm when crops need more" if totals["shortage_days"] else "")
+                + (" and keeps the baseline when crops need more" if totals["shortage_days"] else "")
                 if totals["saving_days"] else "No low-need days: PumpBrain keeps today's pumping",
                 "Hover for daily values. Camera icon (top right of the chart) = download PNG.")
     st.plotly_chart(charts.plan_chart(daily), width="stretch", config=charts.PNG_CONFIG)
@@ -443,7 +482,7 @@ with tab_plan:
               delta=f"-{fmt(totals['baseline_m3_per_ha'] - totals['planned_m3_per_ha'])} m³/ha",
               delta_color="inverse")
 
-    with st.expander(f"Shortage days ({totals['shortage_days']}): need above the norm",
+    with st.expander(f"Shortage days ({totals['shortage_days']}): need above the baseline",
                      icon=":material/warning:"):
         short = daily[daily["shortage"]]
         if short.empty:
@@ -491,6 +530,36 @@ with tab_sources:
     st.caption("REAL = published source or live data · SAMPLE = illustrative · "
                "ASSUMPTION = to confirm in a pilot · USER VALUE = changed in the sidebar.")
 
+    st.markdown("#### Why a peak-sized baseline")
+    st.markdown(
+        "Real stations run a fixed schedule sized for peak summer demand, so they over-pump in "
+        "spring, autumn and after rain. The default baseline copies that: the average need at the "
+        f"pump over {peak_span}, pumped on every irrigation day. **Results depend strongly on the "
+        "baseline**, so both are shown below with the same weather and settings."
+    )
+    st.caption(config.PEAK_BASELINE_LABEL)
+    compare = []
+    for kind in ("flat", "peak"):
+        s_k = replace(settings, baseline_type=kind)
+        t_k = calc.season_totals(calc.compute_daily_plan(weather, s_k), s_k)
+        compare.append({
+            "Baseline": BASELINE_NAMES[kind],
+            "Baseline (l/s/ha)": t_k["baseline_l_s_ha"],
+            "Baseline (m³/ha)": round(t_k["baseline_m3_per_ha"]),
+            "Water saved (million m³)": t_k["saved_m3"] / 1e6,
+            "Saved (% of baseline)": 100 * t_k["saved_pct_of_baseline"],
+            "Electricity saved (MWh)": round(t_k["saved_kwh"] / 1000),
+            "Saving days": t_k["saving_days"],
+            "Shortage days": t_k["shortage_days"],
+        })
+    st.dataframe(pd.DataFrame(compare), hide_index=True, width="stretch", column_config={
+        "Baseline (l/s/ha)": st.column_config.NumberColumn(format="%.2f"),
+        "Baseline (m³/ha)": st.column_config.NumberColumn(format="localized"),
+        "Water saved (million m³)": st.column_config.NumberColumn(format="%.1f"),
+        "Saved (% of baseline)": st.column_config.NumberColumn(format="%.1f%%"),
+        "Electricity saved (MWh)": st.column_config.NumberColumn(format="localized"),
+    })
+
     st.markdown("#### What a pilot must measure")
     st.markdown(
         f"- **Efficiencies.** Need at the pump = net need ÷ {field_eff * canal_eff:.2f} "
@@ -505,7 +574,8 @@ with tab_sources:
     st.markdown(
         "- ETc = Kc × ET0 (mm/day); Kc follows the FAO-56 four-stage curve (Eq. 66)\n"
         "- Net need = max(0, ETc − rain factor × rain); 1 mm over 1 ha = 10 m³\n"
-        "- Baseline = allowance (l/s/ha) × 86.4 × area (0.40 l/s/ha = 34.56 m³/ha/day)\n"
+        "- Baseline = allowance (l/s/ha) × 86.4 × area (0.40 l/s/ha = 34.56 m³/ha/day); "
+        f"peak-sized allowance = average need at the pump over {peak_span}\n"
         "- Plan = min(need at the pump, baseline); saved = baseline − plan\n"
         "- Energy per m³ = lift ÷ (367 × pump efficiency)\n"
         "- Fix: kWh/yr = loss × energy per m³ (0 on gravity sections); payback = repair cost ÷ "

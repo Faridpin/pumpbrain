@@ -47,13 +47,28 @@ $env:PUMPBRAIN_OFFLINE = "1"; streamlit run app.py
 | Daily ET0 and rain | **REAL** | [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api) (`et0_fao_evapotranspiration`, `precipitation_sum`), no key needed |
 | Cotton Kc and stage lengths | **REAL** (published) | FAO-56, Chapter 6, Tables 11 and 12 |
 | Electricity tariff (1,100 UZS/kWh) | **REAL** | Base tariff for legal entities incl. VAT from 1 June 2026, Cabinet of Ministers Resolution No. 243 |
-| Exchange rate (12,003 UZS/USD) | **REAL** | Central Bank of Uzbekistan, 24 Nov 2026 (update before submitting) |
+| Exchange rate (12,018 UZS/USD) | **REAL** | Central Bank of Uzbekistan, rate dated 28 Nov 2026 (12,017.70; update before submitting) |
 | Grid emission factor (0.532 kg CO₂/kWh) | **REAL** (dated) | UNFCCC CDM standardized baseline ASB0003 for Uzbekistan (2013), combined margin |
+| Baseline (today's pumping), default: fixed schedule (peak-sized) | **SAMPLE** | Average need at the pump over 1 June – 31 August, pumped on every irrigation day. *SAMPLE baseline: fixed schedule sized for peak demand. A real pilot uses the station's own meter data.* |
 | Area, pump lift, canal sections, repair costs | **SAMPLE** | illustrative values in `config.py` |
 | Efficiencies, rain factor, pump efficiency, CO₂ factor, planting date | **ASSUMPTION** | working values that a pilot must confirm |
 
 Every default is in `config.py` with its source, and every value can be changed in the app
 sidebar. The *Assumptions & Sources* tab lists the values in use.
+
+**Baseline (what the station pumps today).** Savings are measured against a baseline, and the
+results depend strongly on it. Three types are available in the sidebar:
+
+- **Fixed schedule (peak-sized)**, the default: real stations run a fixed schedule sized for
+  peak summer demand, so they over-pump in spring, autumn and after rain. PumpBrain uses the
+  average need at the pump (net need ÷ (field × canal efficiency)) over 1 June – 31 August as
+  a constant on every irrigation day. *SAMPLE baseline: fixed schedule sized for peak demand.
+  A real pilot uses the station's own meter data.*
+- **Flat design norm**: 0.40 l/s/ha every irrigation day (a design allowance from a cited study).
+- **Monthly schedule**: type in a station's own monthly allowances.
+
+The *Assumptions & Sources* tab shows the flat norm and the peak-sized schedule side by side.
+Electricity saved is shown with a range for pump efficiency 0.8 (low) to 0.6 (high).
 
 **Offline:** weather is cached in `data/` as a CSV. If Open-Meteo can't be reached, the app
 loads the saved CSV and shows a notice. The default 2026 Fergana Valley season CSV is committed

@@ -24,12 +24,13 @@ print(f"Total rain / effective rain  {t['total_rain_mm']:6.0f} / {t['total_eff_r
 print(f"Net irrigation need          {t['net_need_m3_per_ha']:10.0f} m3/ha")
 print(f"Recommended pumping          {t['recommended_m3_per_ha']:10.0f} m3/ha  "
       f"(net / {s.field_eff * s.canal_eff:.3f})")
-print(f"Baseline pumping (norm)      {t['baseline_m3_per_ha']:10.0f} m3/ha")
+print(f"Baseline pumping ({t['baseline_type_used']}, {t['baseline_l_s_ha']:.2f} l/s/ha) "
+      f"{t['baseline_m3_per_ha']:7.0f} m3/ha")
 print(f"Planned pumping              {t['planned_m3_per_ha']:10.0f} m3/ha")
 print(f"Saved water                  {t['saved_m3']:14,.0f} m3  "
       f"({(t['saved_m3'] / t['baseline_m3'] if t['baseline_m3'] else 0):.1%} of baseline)")
 print(f"Saved electricity            {t['saved_kwh']:14,.0f} kWh "
-      f"({t['kwh_per_m3']:.3f} kWh/m3)")
+      f"({t['kwh_per_m3']:.3f} kWh/m3; range {t['saved_kwh_low']:,.0f}–{t['saved_kwh_high']:,.0f})")
 print(f"Saving days                  {t['saving_days']:10d}")
 print(f"Shortage days                {t['shortage_days']:10d}  "
       f"(total gap {t['shortage_gap_m3']:,.0f} m3)")

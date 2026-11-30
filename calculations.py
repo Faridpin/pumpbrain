@@ -89,9 +89,12 @@ class PlanSettings:
     area_ha: float = config.IRRIGATED_AREA_HA
     field_eff: float = config.FIELD_EFFICIENCY
     canal_eff: float = config.CANAL_EFFICIENCY
+    # Baseline type: "peak" (fixed schedule sized for peak demand, default),
+    # "flat" (design_allowance_l_s_ha every day) or "monthly" (schedule below)
+    baseline_type: str = config.DEFAULT_BASELINE_TYPE
     design_allowance_l_s_ha: float = config.DESIGN_ALLOWANCE_L_S_HA
-    # Optional monthly schedule {month number: l/s/ha}. Months not listed use
-    # design_allowance_l_s_ha. None = flat norm every day (the default).
+    # Monthly schedule {month number: l/s/ha}, used when baseline_type == "monthly".
+    # Months not listed use design_allowance_l_s_ha.
     monthly_allowance_l_s_ha: dict | None = None
     lift_m: float = config.PUMP_LIFT_M
     pump_eff: float = config.PUMP_EFFICIENCY
@@ -106,13 +109,38 @@ class PlanSettings:
 # ---------------------------------------------------------------------------
 # PLAN module: daily table
 # ---------------------------------------------------------------------------
+BASELINE_TYPES = ("peak", "flat", "monthly")
+EPS_M3 = 1e-6  # m3; differences smaller than this count as "equal" (float noise)
+
+
 def baseline_allowance(dates: pd.Series, s: PlanSettings) -> pd.Series:
-    """Design allowance (l/s/ha) for each date: monthly schedule or flat norm."""
+    """Flat or monthly design allowance (l/s/ha) for each date."""
     flat = pd.Series(float(s.design_allowance_l_s_ha), index=dates.index)
-    if not s.monthly_allowance_l_s_ha:
+    if s.baseline_type != "monthly" or not s.monthly_allowance_l_s_ha:
         return flat
     by_month = pd.to_datetime(dates).dt.month.map(s.monthly_allowance_l_s_ha)
     return by_month.astype(float).fillna(flat)
+
+
+def peak_period_mask(dates: pd.Series, in_season: pd.Series,
+                     period: tuple = config.PEAK_PERIOD) -> pd.Series:
+    """True on irrigation days inside the peak period (default 1 June – 31 August)."""
+    (m1, d1), (m2, d2) = period
+    month_day = dates.dt.month * 100 + dates.dt.day
+    return in_season & (month_day >= m1 * 100 + d1) & (month_day <= m2 * 100 + d2)
+
+
+def peak_sized_allowance(recommended_m3: pd.Series, peak: pd.Series,
+                         area_ha: float) -> float | None:
+    """
+    Fixed schedule sized for peak demand, in l/s/ha:
+    AVERAGE recommended pumping per ha per day over the peak-period days.
+    Returns None if the data has no irrigation days in the peak period.
+    """
+    if not peak.any():
+        return None
+    m3_per_ha_day = recommended_m3[peak].mean() / area_ha
+    return m3_per_ha_day / SECONDS_PER_DAY_DIV_1000
 
 
 def compute_daily_plan(weather: pd.DataFrame, s: PlanSettings) -> pd.DataFrame:
@@ -140,8 +168,15 @@ def compute_daily_plan(weather: pd.DataFrame, s: PlanSettings) -> pd.DataFrame:
     # Volumes (m3/day) for the whole service area
     df["net_need_m3"] = df["net_need_mm"] * M3_PER_MM_PER_HA * s.area_ha
     df["recommended_m3"] = df["net_need_m3"] / (s.field_eff * s.canal_eff)
-    # Baseline = today's pumping: a flat norm, or a monthly schedule if given
-    df["allowance_l_s_ha"] = baseline_allowance(df["date"], s)
+    # Baseline = today's pumping
+    df["peak_period"] = peak_period_mask(df["date"], df["in_season"])
+    df["allowance_l_s_ha"] = baseline_allowance(df["date"], s)  # flat / monthly
+    if s.baseline_type == "peak":
+        # Fixed schedule sized for peak demand (constant on every irrigation day).
+        # Without peak-period days in the data, fall back to the flat norm.
+        peak_l_s_ha = peak_sized_allowance(df["recommended_m3"], df["peak_period"], s.area_ha)
+        if peak_l_s_ha is not None:
+            df["allowance_l_s_ha"] = peak_l_s_ha
     baseline_per_day = df["allowance_l_s_ha"] * SECONDS_PER_DAY_DIV_1000 * s.area_ha
     df["baseline_m3"] = np.where(df["in_season"], baseline_per_day, 0.0)
 
@@ -149,9 +184,9 @@ def compute_daily_plan(weather: pd.DataFrame, s: PlanSettings) -> pd.DataFrame:
     df["planned_m3"] = np.minimum(df["recommended_m3"], df["baseline_m3"])
     df["saved_m3"] = df["baseline_m3"] - df["planned_m3"]  # always >= 0
 
-    # Shortage warning: crops seem to need more than the norm gives.
+    # Shortage warning: crops seem to need more than the baseline gives.
     # Reported separately; it does NOT change the savings.
-    df["shortage"] = df["in_season"] & (df["recommended_m3"] > df["baseline_m3"])
+    df["shortage"] = df["in_season"] & (df["recommended_m3"] - df["baseline_m3"] > EPS_M3)
     df["shortage_gap_m3"] = np.where(df["shortage"],
                                      df["recommended_m3"] - df["baseline_m3"], 0.0)
 
@@ -171,8 +206,17 @@ def season_totals(df: pd.DataFrame, s: PlanSettings) -> dict:
     """Season sums and headline numbers from the daily plan table."""
     season = df[df["in_season"]]
     area = s.area_ha
+    saved_m3 = df["saved_m3"].sum()
+    baseline_m3 = df["baseline_m3"].sum()
     saved_kwh = df["saved_kwh"].sum()
     saved_uzs = saved_kwh * s.tariff_uzs
+    eff_low_kwh, eff_high_kwh = config.PUMP_EFF_RANGE  # 0.8 -> low kWh, 0.6 -> high kWh
+    peak_days = int(df["peak_period"].sum())
+    if s.baseline_type == "peak":
+        type_used = "peak" if peak_days else "flat"  # no summer days -> flat fallback
+    else:
+        type_used = s.baseline_type
+    baseline_l_s_ha = season["allowance_l_s_ha"].mean() if len(season) else 0.0
 
     # Peak day = the irrigation day with the highest recommended pumping
     if len(season):
@@ -201,14 +245,20 @@ def season_totals(df: pd.DataFrame, s: PlanSettings) -> dict:
         "planned_m3": df["planned_m3"].sum(),
         "baseline_delivered_m3": df["baseline_delivered_m3"].sum(),
         "planned_delivered_m3": df["planned_delivered_m3"].sum(),
-        "saved_m3": df["saved_m3"].sum(),
+        "saved_m3": saved_m3,
+        "saved_pct_of_baseline": saved_m3 / baseline_m3 if baseline_m3 > 0 else 0.0,
         "baseline_kwh": df["baseline_kwh"].sum(),
         "planned_kwh": df["planned_kwh"].sum(),
         "saved_kwh": saved_kwh,
+        "saved_kwh_low": saved_m3 * energy_per_m3(s.lift_m, eff_low_kwh),
+        "saved_kwh_high": saved_m3 * energy_per_m3(s.lift_m, eff_high_kwh),
+        "baseline_type_used": type_used,
+        "baseline_l_s_ha": baseline_l_s_ha,
+        "peak_days": peak_days,
         "saved_uzs": saved_uzs,
         "saved_usd": saved_uzs / s.usd_rate,
         "co2_avoided_t": saved_kwh * s.emission_kg_per_kwh / 1000.0,
-        "saving_days": int((df["saved_m3"] > 0).sum()),
+        "saving_days": int((df["saved_m3"] > EPS_M3).sum()),
         "shortage_days": int(df["shortage"].sum()),
         "shortage_gap_m3": df["shortage_gap_m3"].sum(),
         "peak_date": peak_date,
