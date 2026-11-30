@@ -8,7 +8,7 @@ Units used everywhere:
   1 mm of water over 1 ha = 10 m3
 """
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from datetime import date
 
 import numpy as np
@@ -86,16 +86,19 @@ class PlanSettings:
     kc_mid: float = config.KC_MID
     kc_end: float = config.KC_END
     rain_eff_factor: float = config.RAIN_EFF_FACTOR
+    # Share of crop water from shallow groundwater + soil moisture (0–0.8)
+    gw_contribution: float = config.GW_SOIL_CONTRIBUTION
     area_ha: float = config.IRRIGATED_AREA_HA
     field_eff: float = config.FIELD_EFFICIENCY
     canal_eff: float = config.CANAL_EFFICIENCY
-    # Baseline type: "peak" (fixed schedule sized for peak demand, default),
-    # "flat" (design_allowance_l_s_ha every day) or "monthly" (schedule below)
+    # Baseline type: "monthly" (fixed monthly schedule, default), "peak" (fixed
+    # schedule sized for peak demand, upper bound) or "flat" (design allowance)
     baseline_type: str = config.DEFAULT_BASELINE_TYPE
     design_allowance_l_s_ha: float = config.DESIGN_ALLOWANCE_L_S_HA
     # Monthly schedule {month number: l/s/ha}, used when baseline_type == "monthly".
     # Months not listed use design_allowance_l_s_ha.
-    monthly_allowance_l_s_ha: dict | None = None
+    monthly_allowance_l_s_ha: dict | None = field(
+        default_factory=lambda: dict(config.DEFAULT_MONTHLY_ALLOWANCE_L_S_HA))
     lift_m: float = config.PUMP_LIFT_M
     pump_eff: float = config.PUMP_EFFICIENCY
     tariff_uzs: float = config.TARIFF_UZS_PER_KWH
@@ -163,7 +166,9 @@ def compute_daily_plan(weather: pd.DataFrame, s: PlanSettings) -> pd.DataFrame:
     # Crop water need (mm/day). Everything is 0 outside the growing season.
     df["etc_mm"] = df["kc"] * df["et0_mm"]
     df["eff_rain_mm"] = np.where(df["in_season"], s.rain_eff_factor * df["rain_mm"], 0.0)
-    df["net_need_mm"] = (df["etc_mm"] - df["eff_rain_mm"]).clip(lower=0.0)
+    # Shallow groundwater and soil moisture supply part of the crop's water
+    df["net_need_mm"] = ((df["etc_mm"] - df["eff_rain_mm"]).clip(lower=0.0)
+                         * (1.0 - s.gw_contribution))
 
     # Volumes (m3/day) for the whole service area
     df["net_need_m3"] = df["net_need_mm"] * M3_PER_MM_PER_HA * s.area_ha
@@ -210,7 +215,9 @@ def season_totals(df: pd.DataFrame, s: PlanSettings) -> dict:
     baseline_m3 = df["baseline_m3"].sum()
     saved_kwh = df["saved_kwh"].sum()
     saved_uzs = saved_kwh * s.tariff_uzs
-    eff_low_kwh, eff_high_kwh = config.PUMP_EFF_RANGE  # 0.8 -> low kWh, 0.6 -> high kWh
+    # Electricity range: good pump (0.8) vs the sidebar efficiency (ordered low -> high)
+    kwh_best_pump = saved_m3 * energy_per_m3(s.lift_m, config.PUMP_EFF_BEST)
+    kwh_low, kwh_high = sorted((kwh_best_pump, saved_kwh))
     peak_days = int(df["peak_period"].sum())
     if s.baseline_type == "peak":
         type_used = "peak" if peak_days else "flat"  # no summer days -> flat fallback
@@ -250,8 +257,8 @@ def season_totals(df: pd.DataFrame, s: PlanSettings) -> dict:
         "baseline_kwh": df["baseline_kwh"].sum(),
         "planned_kwh": df["planned_kwh"].sum(),
         "saved_kwh": saved_kwh,
-        "saved_kwh_low": saved_m3 * energy_per_m3(s.lift_m, eff_low_kwh),
-        "saved_kwh_high": saved_m3 * energy_per_m3(s.lift_m, eff_high_kwh),
+        "saved_kwh_low": kwh_low,
+        "saved_kwh_high": kwh_high,
         "baseline_type_used": type_used,
         "baseline_l_s_ha": baseline_l_s_ha,
         "peak_days": peak_days,

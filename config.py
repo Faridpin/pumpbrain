@@ -58,28 +58,50 @@ DEFAULT_PLANTING_DATE = date(2026, 4, 15)
 # A simple fixed factor; FAO/USDA methods are more detailed. Pilot should refine.
 RAIN_EFF_FACTOR = 0.75
 
+# ASSUMPTION: share of the crop's water supplied by shallow groundwater and soil
+# moisture (capillary rise), not by irrigation. Net irrigation need =
+# max(0, ETc - effective rain) x (1 - contribution).
+# Source note (as provided for the project; cite the original hydromodule-zone
+# study in the proposal): in Fergana/Andijan, seasonal cotton irrigation
+# requirements are 3,000–5,900 m3/ha (hydromodule zones), while the full FAO
+# crop need is ~9,000 m3/ha, because shallow groundwater and soil moisture
+# supply part of the crop's water.
+GW_SOIL_CONTRIBUTION = 0.50       # range 0–0.80 in the sidebar
+GW_SOIL_NOTE = ("In Fergana/Andijan, seasonal cotton irrigation requirements are "
+                "3,000–5,900 m³/ha (hydromodule zones) vs ~9,000 m³/ha full FAO crop need: "
+                "shallow groundwater and soil moisture supply part of the crop's water.")
+
 # ---------------------------------------------------------------------------
 # Service area and irrigation efficiencies
 # ---------------------------------------------------------------------------
-IRRIGATED_AREA_HA = 10_000      # SAMPLE: area served by one pumping station
-FIELD_EFFICIENCY = 0.60         # ASSUMPTION: typical furrow irrigation
-CANAL_EFFICIENCY = 0.64         # ASSUMPTION: about 36 % canal losses (national
-                                # figure for unlined canals quoted in the brief)
+IRRIGATED_AREA_HA = 2_000       # SAMPLE: area served by one pumping station
+FIELD_EFFICIENCY = 0.65         # ASSUMPTION: furrow irrigation
+CANAL_EFFICIENCY = 0.75         # ASSUMPTION: mix of lined and unlined canals
 
 # ---------------------------------------------------------------------------
 # BASELINE = today's pumping. Three types (sidebar):
-#   "peak"    Fixed schedule (peak-sized) — DEFAULT
+#   "monthly" Fixed monthly schedule — DEFAULT (SAMPLE values below)
+#   "peak"    Fixed schedule sized for peak demand — upper-bound scenario
 #   "flat"    Flat design norm (DESIGN_ALLOWANCE_L_S_HA every irrigation day)
-#   "monthly" Monthly schedule typed in by the user
 # ---------------------------------------------------------------------------
-DEFAULT_BASELINE_TYPE = "peak"
+DEFAULT_BASELINE_TYPE = "monthly"
 
-# Peak-sized schedule: real stations run a fixed schedule sized for peak summer
-# demand, so they over-pump in spring, autumn and after rain. Rule: baseline per
-# ha per day = AVERAGE recommended pumping (net need / (field eff x canal eff))
-# over the peak period below, applied as a constant to every irrigation day.
+# SAMPLE default monthly schedule (l/s/ha), about 33 % above crop need with the
+# defaults above. Months not listed fall back to the flat design norm (they are
+# outside the cotton season, so they do not affect results).
+DEFAULT_MONTHLY_ALLOWANCE_L_S_HA = {4: 0.16, 5: 0.31, 6: 0.91, 7: 1.22,
+                                    8: 1.21, 9: 0.70, 10: 0.29}
+MONTHLY_BASELINE_LABEL = (
+    "SAMPLE baseline: fixed monthly schedule about 33% above crop need, in line with "
+    "Fergana field trials where ET-based scheduling saved 25–34% of water. "
+    "A real pilot uses the station's own meter data.")
+
+# Peak-sized schedule (upper-bound scenario): a fixed schedule sized for peak
+# summer demand. Rule: baseline per ha per day = AVERAGE recommended pumping
+# (net need / (field eff x canal eff)) over the peak period below, applied as a
+# constant to every irrigation day.
 PEAK_PERIOD = ((6, 1), (8, 31))   # (month, day) from 1 June to 31 August
-PEAK_BASELINE_LABEL = ("SAMPLE baseline: fixed schedule sized for peak demand. "
+PEAK_BASELINE_LABEL = ("Upper-bound scenario (SAMPLE): fixed schedule sized for peak demand. "
                        "A real pilot uses the station's own meter data.")
 
 # Fixed design norm. Source quoted in the brief: one study found design
@@ -89,11 +111,11 @@ DESIGN_ALLOWANCE_L_S_HA = 0.40
 # ---------------------------------------------------------------------------
 # Pump and electricity
 # ---------------------------------------------------------------------------
-PUMP_LIFT_M = 50.0              # SAMPLE: total pumping head of the station
+PUMP_LIFT_M = 40.0              # SAMPLE: total pumping head of the station
 PUMP_EFFICIENCY = 0.60          # ASSUMPTION: older pump + motor set (wire-to-water)
-# Range shown for electricity saved: efficiency 0.8 (good pump, fewer kWh per m3
-# = LOW estimate) to 0.6 (older pump, more kWh per m3 = HIGH estimate).
-PUMP_EFF_RANGE = (0.8, 0.6)
+# Range shown for electricity saved: LOW = a good pump at this efficiency (fewer
+# kWh per m3); HIGH = the pump efficiency set in the sidebar.
+PUMP_EFF_BEST = 0.80
 # REAL: base electricity tariff for legal entities (tariff groups I, II, IV),
 # incl. VAT, in force from 1 June 2026 — Cabinet of Ministers Resolution
 # No. 243 of 15 May 2026 (raised from 1,000 UZS/kWh). Pumping stations of

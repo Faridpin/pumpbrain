@@ -67,6 +67,7 @@ def simple_settings(**overrides):
         stage_days=(2, 1, 2, 1),          # season = 3 Apr to 8 Apr
         kc_ini=1.0, kc_mid=1.0, kc_end=1.0,
         rain_eff_factor=0.75, area_ha=100,
+        gw_contribution=0.0,               # irrigation supplies all net need
         field_eff=0.5, canal_eff=0.5,      # recommended = 4 x net need
         baseline_type="flat",              # flat norm: easy numbers
         design_allowance_l_s_ha=0.40,      # baseline = 3,456 m3/day for 100 ha
@@ -181,20 +182,61 @@ def test_peak_sized_never_pumps_more_than_baseline_random_weather():
     dates = pd.date_range("2026-04-01", "2026-10-31", freq="D")
     weather = pd.DataFrame({"date": dates, "et0_mm": rng.uniform(0, 10, len(dates)),
                             "rain_mm": rng.uniform(0, 15, len(dates))})
-    s = calc.PlanSettings()                                     # real defaults: peak-sized
-    df = calc.compute_daily_plan(weather, s)
-    assert (df["planned_m3"] <= df["baseline_m3"] + 1e-9).all()
-    assert (df["saved_m3"] >= 0).all()
-    assert (df.loc[df["shortage"], "saved_m3"] == 0).all()     # shortages never count as savings
+    for kind in calc.BASELINE_TYPES:                            # real defaults, each baseline
+        s = calc.PlanSettings(baseline_type=kind)
+        df = calc.compute_daily_plan(weather, s)
+        assert (df["planned_m3"] <= df["baseline_m3"] + 1e-9).all(), kind
+        assert (df["saved_m3"] >= 0).all(), kind
+        assert (df.loc[df["shortage"], "saved_m3"] == 0).all(), kind  # shortages never save
 
 
-def test_kwh_range_uses_pump_efficiency_0_8_and_0_6():
-    s = peak_settings()
+def test_kwh_range_low_is_pump_eff_0_8_high_is_sidebar_eff():
+    s = peak_settings()                                         # sidebar efficiency 0.6
     t = calc.season_totals(calc.compute_daily_plan(summer_weather(), s), s)
     assert t["saved_kwh_low"] == pytest.approx(t["saved_m3"] * s.lift_m / (367 * 0.8))
-    assert t["saved_kwh_high"] == pytest.approx(t["saved_m3"] * s.lift_m / (367 * 0.6))
+    assert t["saved_kwh_high"] == pytest.approx(t["saved_kwh"])  # = sidebar efficiency
     assert t["saved_kwh_low"] < t["saved_kwh_high"]
     assert t["saved_pct_of_baseline"] == pytest.approx(t["saved_m3"] / t["baseline_m3"])
+
+
+def test_kwh_range_stays_ordered_when_sidebar_pump_is_better_than_0_8():
+    s = peak_settings()
+    s.pump_eff = 0.9
+    t = calc.season_totals(calc.compute_daily_plan(summer_weather(), s), s)
+    assert t["saved_kwh_low"] == pytest.approx(t["saved_kwh"])
+    assert t["saved_kwh_high"] == pytest.approx(t["saved_m3"] * s.lift_m / (367 * 0.8))
+
+
+# ---------------------------------------------------------------------------
+# Groundwater & soil contribution and the default monthly baseline
+# ---------------------------------------------------------------------------
+def test_groundwater_contribution_scales_net_need():
+    weather = make_weather(et0=[0, 0, 6, 6, 6, 6, 6, 6], rain=[0, 0, 0, 4, 0, 0, 0, 0])
+    full = calc.compute_daily_plan(weather, simple_settings(gw_contribution=0.0))
+    half = calc.compute_daily_plan(weather, simple_settings(gw_contribution=0.5))
+    # net need = max(0, ETc - effective rain) x (1 - contribution)
+    assert np.allclose(half["net_need_mm"], full["net_need_mm"] * 0.5)
+    assert half.loc[3, "net_need_mm"] == pytest.approx((6 - 0.75 * 4) * 0.5)
+    assert np.allclose(half["recommended_m3"], full["recommended_m3"] * 0.5)
+
+
+def test_default_baseline_is_the_sample_monthly_schedule():
+    s = calc.PlanSettings()
+    assert s.baseline_type == "monthly"
+    assert s.monthly_allowance_l_s_ha == config.DEFAULT_MONTHLY_ALLOWANCE_L_S_HA
+    dates = pd.date_range("2026-04-01", "2026-10-31", freq="D")
+    weather = pd.DataFrame({"date": dates, "et0_mm": 5.0, "rain_mm": 0.0})
+    df = calc.compute_daily_plan(weather, s)
+    july = df[(df["date"].dt.month == 7)]
+    assert np.allclose(july["baseline_m3"], 1.22 * 86.4 * s.area_ha)
+    assert (df.loc[~df["in_season"], "baseline_m3"] == 0).all()   # before 15 Apr: no pumping
+
+
+def test_config_defaults_for_calibration():
+    assert config.IRRIGATED_AREA_HA == 2_000
+    assert config.PUMP_LIFT_M == 40
+    assert config.FIELD_EFFICIENCY == 0.65 and config.CANAL_EFFICIENCY == 0.75
+    assert config.GW_SOIL_CONTRIBUTION == 0.50
 
 
 def test_season_totals_counts():

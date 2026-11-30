@@ -49,9 +49,10 @@ $env:PUMPBRAIN_OFFLINE = "1"; streamlit run app.py
 | Electricity tariff (1,100 UZS/kWh) | **REAL** | Base tariff for legal entities incl. VAT from 1 June 2026, Cabinet of Ministers Resolution No. 243 |
 | Exchange rate (12,018 UZS/USD) | **REAL** | Central Bank of Uzbekistan, rate dated 28 Nov 2026 (12,017.70; update before submitting) |
 | Grid emission factor (0.532 kg CO₂/kWh) | **REAL** (dated) | UNFCCC CDM standardized baseline ASB0003 for Uzbekistan (2013), combined margin |
-| Baseline (today's pumping), default: fixed schedule (peak-sized) | **SAMPLE** | Average need at the pump over 1 June – 31 August, pumped on every irrigation day. *SAMPLE baseline: fixed schedule sized for peak demand. A real pilot uses the station's own meter data.* |
-| Area, pump lift, canal sections, repair costs | **SAMPLE** | illustrative values in `config.py` |
-| Efficiencies, rain factor, pump efficiency, CO₂ factor, planting date | **ASSUMPTION** | working values that a pilot must confirm |
+| Baseline (today's pumping), default: monthly schedule | **SAMPLE** | Apr 0.16, May 0.31, Jun 0.91, Jul 1.22, Aug 1.21, Sep 0.70, Oct 0.29 l/s/ha. *SAMPLE baseline: fixed monthly schedule about 33% above crop need, in line with Fergana field trials where ET-based scheduling saved 25–34% of water. A real pilot uses the station's own meter data.* |
+| Area (2,000 ha), pump lift (40 m), canal sections, repair costs | **SAMPLE** | illustrative values in `config.py` |
+| Groundwater & soil contribution (50%) | **ASSUMPTION** | In Fergana/Andijan, seasonal cotton irrigation requirements are 3,000–5,900 m³/ha (hydromodule zones) vs ~9,000 m³/ha full FAO crop need, because shallow groundwater and soil moisture supply part of the crop's water |
+| Field efficiency (0.65), canal efficiency (0.75: mix of lined and unlined), rain factor, pump efficiency, planting date | **ASSUMPTION** | working values that a pilot must confirm |
 
 Every default is in `config.py` with its source, and every value can be changed in the app
 sidebar. The *Assumptions & Sources* tab lists the values in use.
@@ -59,16 +60,21 @@ sidebar. The *Assumptions & Sources* tab lists the values in use.
 **Baseline (what the station pumps today).** Savings are measured against a baseline, and the
 results depend strongly on it. Three types are available in the sidebar:
 
-- **Fixed schedule (peak-sized)**, the default: real stations run a fixed schedule sized for
-  peak summer demand, so they over-pump in spring, autumn and after rain. PumpBrain uses the
-  average need at the pump (net need ÷ (field × canal efficiency)) over 1 June – 31 August as
-  a constant on every irrigation day. *SAMPLE baseline: fixed schedule sized for peak demand.
-  A real pilot uses the station's own meter data.*
+- **Monthly schedule**, the default: a fixed monthly schedule (editable in the sidebar).
+  *SAMPLE baseline: fixed monthly schedule about 33% above crop need, in line with Fergana
+  field trials where ET-based scheduling saved 25–34% of water. A real pilot uses the
+  station's own meter data.*
+- **Fixed schedule (peak-sized)**, an upper-bound scenario: the average need at the pump
+  (net need ÷ (field × canal efficiency)) over 1 June – 31 August as a constant on every
+  irrigation day.
 - **Flat design norm**: 0.40 l/s/ha every irrigation day (a design allowance from a cited study).
-- **Monthly schedule**: type in a station's own monthly allowances.
 
-The *Assumptions & Sources* tab shows the flat norm and the peak-sized schedule side by side.
-Electricity saved is shown with a range for pump efficiency 0.8 (low) to 0.6 (high).
+The *Assumptions & Sources* tab shows all three side by side. Electricity saved is shown
+with a range from a good pump (efficiency 0.8, low) to the sidebar pump efficiency (high).
+
+**Net irrigation need** = max(0, ETc − effective rain) × (1 − groundwater & soil
+contribution). The contribution (default 50%) reflects shallow groundwater and soil
+moisture in the Fergana Valley.
 
 **Offline:** weather is cached in `data/` as a CSV. If Open-Meteo can't be reached, the app
 loads the saved CSV and shows a notice. The default 2026 Fergana Valley season CSV is committed

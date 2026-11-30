@@ -98,28 +98,36 @@ with sb.expander("Water & efficiencies", expanded=True):
                            config.IRRIGATED_AREA_HA, 500)
     rain_eff = st.slider(f"Rain the crop can use (share) {tag('ASSUMPTION')}", 0.0, 1.0,
                          config.RAIN_EFF_FACTOR, 0.05)
+    gw_pct = st.slider(f"Groundwater & soil contribution (%) {tag('ASSUMPTION')}", 0, 80,
+                       int(round(config.GW_SOIL_CONTRIBUTION * 100)), 5,
+                       help="Share of the crop's water from shallow groundwater and soil "
+                            "moisture. Net irrigation need = max(0, ETc − effective rain) × "
+                            f"(1 − contribution). {config.GW_SOIL_NOTE}")
     field_eff = st.slider(f"Field efficiency {tag('ASSUMPTION')}", 0.3, 1.0,
                           config.FIELD_EFFICIENCY, 0.01)
     canal_eff = st.slider(f"Canal efficiency {tag('ASSUMPTION')}", 0.3, 1.0,
-                          config.CANAL_EFFICIENCY, 0.01)
+                          config.CANAL_EFFICIENCY, 0.01,
+                          help="Default: mix of lined and unlined canals.")
 
-BASELINE_NAMES = {"peak": "Fixed schedule (peak-sized)", "flat": "Flat design norm",
-                  "monthly": "Monthly schedule"}
+BASELINE_NAMES = {"monthly": "Monthly schedule",
+                  "peak": "Fixed schedule (peak-sized, upper bound)",
+                  "flat": "Flat design norm"}
 
 with sb.expander("Baseline: today's pumping", expanded=True):
     baseline_mode = st.radio("Type", list(BASELINE_NAMES), index=0,
                              format_func=BASELINE_NAMES.get)
     peak_info = st.empty()  # filled after the calculation (needs the weather)
     flat_allowance = config.DESIGN_ALLOWANCE_L_S_HA
-    if baseline_mode != "peak":
+    if baseline_mode == "flat":
         flat_allowance = st.number_input(f"Design allowance (l/s/ha) {tag('ASSUMPTION')}",
                                          0.05, 3.0, config.DESIGN_ALLOWANCE_L_S_HA, 0.01,
                                          format="%.2f")
-    monthly = None
+    monthly = dict(config.DEFAULT_MONTHLY_ALLOWANCE_L_S_HA)  # also used by the comparison table
     if baseline_mode == "monthly":
         months = sorted({d.month for d in pd.date_range(start, end)})
+        default_sched = config.DEFAULT_MONTHLY_ALLOWANCE_L_S_HA
         sched = pd.DataFrame({"Month": [date(2000, m, 1).strftime("%B") for m in months],
-                              "l/s/ha": [flat_allowance] * len(months)})
+                              "l/s/ha": [default_sched.get(m, flat_allowance) for m in months]})
         edited = st.data_editor(sched, hide_index=True, width="stretch",
                                 disabled=["Month"], key=f"monthly_{start}_{end}",
                                 column_config={"l/s/ha": st.column_config.NumberColumn(
@@ -127,9 +135,8 @@ with sb.expander("Baseline: today's pumping", expanded=True):
                                     step=0.01, format="%.2f")})
         monthly = {m: float(v) for m, v in
                    zip(months, edited["l/s/ha"].fillna(flat_allowance))}
-        st.caption("SAMPLE until you enter the station's real schedule "
-                   "(starts filled with the flat norm).")
-    if baseline_mode != "peak":
+        st.caption("1 l/s/ha = 86.4 m³/ha per day. Edit to enter a station's real schedule.")
+    if baseline_mode == "flat":
         st.caption(f"{flat_allowance:.2f} l/s/ha = "
                    f"{calc.l_s_ha_to_m3_ha_day(flat_allowance):.2f} m³/ha per day")
 
@@ -157,7 +164,8 @@ with sb.expander("Prices & CO₂", expanded=True):
 
 settings = calc.PlanSettings(
     planting_date=planting, stage_days=(int(l_ini), int(l_dev), int(l_mid), int(l_late)),
-    kc_ini=kc_ini, kc_mid=kc_mid, kc_end=kc_end, rain_eff_factor=rain_eff, area_ha=area,
+    kc_ini=kc_ini, kc_mid=kc_mid, kc_end=kc_end, rain_eff_factor=rain_eff,
+    gw_contribution=gw_pct / 100, area_ha=area,
     field_eff=field_eff, canal_eff=canal_eff, baseline_type=baseline_mode,
     design_allowance_l_s_ha=flat_allowance,
     monthly_allowance_l_s_ha=monthly, lift_m=lift, pump_eff=pump_eff, tariff_uzs=tariff,
@@ -193,7 +201,9 @@ elif baseline_mode == "peak":  # no summer days in the data -> flat fallback
     peak_info.caption(f":orange[No {peak_span} days in the selected dates: using the flat "
                       f"{flat_allowance:.2f} l/s/ha norm instead.]")
 elif baseline_mode == "monthly":
-    baseline_text = "SAMPLE baseline: monthly schedule entered in the sidebar."
+    baseline_text = (config.MONTHLY_BASELINE_LABEL if report.is_default_schedule(settings)
+                     else "Monthly schedule edited in the sidebar (USER VALUE).")
+    peak_info.caption(f":gray[{baseline_text}]")
 else:
     baseline_text = f"Flat design norm {flat_allowance:.2f} l/s/ha (ASSUMPTION)."
 offline = "not reachable" in weather_note
@@ -393,7 +403,7 @@ with tab_overview:
                f"Baseline: {baseline_text} Illustrative, not measured.")
 
     pct_saved = totals["saved_pct_of_baseline"]
-    eff_lo, eff_hi = config.PUMP_EFF_RANGE
+    best = config.PUMP_EFF_BEST
     k1, k2, k3, k4 = st.columns(4)
     with k1:
         st.metric("Water saved (million m³)", fmt(totals["saved_m3"] / 1e6, 2), border=True,
@@ -402,11 +412,11 @@ with tab_overview:
     with k2:
         st.metric("Electricity saved (MWh)", fmt(totals["saved_kwh"] / 1000), border=True,
                   help=f"Water saved × {totals['kwh_per_m3']:.3f} kWh/m³ "
-                       f"(pump efficiency {pump_eff:.2f}). The range uses pump efficiency "
-                       f"{eff_lo} (low) to {eff_hi} (high).")
+                       f"(pump efficiency {pump_eff:.2f} from the sidebar). The range runs from "
+                       f"a good pump (efficiency {best}) to the sidebar efficiency.")
         st.caption(f"Range {fmt(totals['saved_kwh_low'] / 1000)}–"
                    f"{fmt(totals['saved_kwh_high'] / 1000)} MWh "
-                   f"(pump efficiency {eff_lo}–{eff_hi})")
+                   f"(pump efficiency {best} to {pump_eff:.2f})")
     with k3:
         st.metric("Money saved (million UZS)", fmt(totals["saved_uzs"] / 1e6), border=True,
                   help="Electricity saved × tariff")
@@ -530,16 +540,17 @@ with tab_sources:
     st.caption("REAL = published source or live data · SAMPLE = illustrative · "
                "ASSUMPTION = to confirm in a pilot · USER VALUE = changed in the sidebar.")
 
-    st.markdown("#### Why a peak-sized baseline")
+    st.markdown("#### Why this baseline")
     st.markdown(
-        "Real stations run a fixed schedule sized for peak summer demand, so they over-pump in "
-        "spring, autumn and after rain. The default baseline copies that: the average need at the "
-        f"pump over {peak_span}, pumped on every irrigation day. **Results depend strongly on the "
-        "baseline**, so both are shown below with the same weather and settings."
+        "Stations pump on a fixed schedule, not to daily crop need. The default baseline is a "
+        "SAMPLE monthly schedule about 33% above crop need, in line with Fergana field trials where "
+        "ET-based scheduling saved 25–34% of water. **Results depend strongly on the baseline**, so "
+        "all three are shown below with the same weather and settings. The peak-sized schedule is "
+        "an upper-bound scenario; the flat 0.40 l/s/ha norm is below summer need."
     )
-    st.caption(config.PEAK_BASELINE_LABEL)
+    st.caption(config.MONTHLY_BASELINE_LABEL)
     compare = []
-    for kind in ("flat", "peak"):
+    for kind in ("monthly", "peak", "flat"):
         s_k = replace(settings, baseline_type=kind)
         t_k = calc.season_totals(calc.compute_daily_plan(weather, s_k), s_k)
         compare.append({
@@ -563,19 +574,21 @@ with tab_sources:
     st.markdown("#### What a pilot must measure")
     st.markdown(
         f"- **Efficiencies.** Need at the pump = net need ÷ {field_eff * canal_eff:.2f} "
-        f"(about {1 / (field_eff * canal_eff):.1f}× net need). Check whether the 0.40 l/s/ha norm "
-        "already includes these losses.\n"
-        "- **The real baseline.** A flat 0.40 l/s/ha is 3.46 mm/day; mid-summer cotton needs about "
-        "7–8 mm/day net. Use the station's monthly schedule or meter data.\n"
+        f"(about {1 / (field_eff * canal_eff):.1f}× net need). Measure real field and canal losses.\n"
+        f"- **Groundwater & soil contribution** ({gw_pct}% here). Depends on water-table depth; "
+        "check with local hydromodule data or soil-moisture readings.\n"
+        "- **The real baseline.** Replace the SAMPLE monthly schedule with the station's own "
+        "pumping records or meter data.\n"
         "- **kWh saved.** Verify with the pump's electricity meter while farmers get the same water.\n"
         "- **Weather.** Open-Meteo ET0 is model-based; a local weather station would improve it."
     )
     st.markdown("#### Formulas")
     st.markdown(
         "- ETc = Kc × ET0 (mm/day); Kc follows the FAO-56 four-stage curve (Eq. 66)\n"
-        "- Net need = max(0, ETc − rain factor × rain); 1 mm over 1 ha = 10 m³\n"
-        "- Baseline = allowance (l/s/ha) × 86.4 × area (0.40 l/s/ha = 34.56 m³/ha/day); "
-        f"peak-sized allowance = average need at the pump over {peak_span}\n"
+        "- Net need = max(0, ETc − rain factor × rain) × (1 − groundwater & soil contribution); "
+        "1 mm over 1 ha = 10 m³\n"
+        "- Baseline = allowance (l/s/ha) × 86.4 × area (1 l/s/ha = 86.4 m³/ha/day); monthly: "
+        f"allowance of that month; peak-sized: average need at the pump over {peak_span}\n"
         "- Plan = min(need at the pump, baseline); saved = baseline − plan\n"
         "- Energy per m³ = lift ÷ (367 × pump efficiency)\n"
         "- Fix: kWh/yr = loss × energy per m³ (0 on gravity sections); payback = repair cost ÷ "
@@ -591,6 +604,10 @@ with tab_sources:
         f"- Exchange rate: Central Bank of Uzbekistan, {config.USD_RATE_DATE}. https://cbu.uz\n"
         "- Grid CO₂ factor: UNFCCC CDM standardized baseline ASB0003 v01.0 for Uzbekistan (2013), "
         "Table 1. https://cdm.unfccc.int/methodologies/standard_base/Standardized_Baseline_PSB005_ver01.0.pdf\n"
+        f"- Groundwater & soil contribution: {config.GW_SOIL_NOTE} (as provided for the project; "
+        "cite the hydromodule-zone study in the proposal).\n"
+        "- Default baseline: Fergana field trials where ET-based scheduling saved 25–34% of water "
+        "(as provided for the project; cite the trial report in the proposal).\n"
         "- Background figures (7 billion kWh/yr, 0.40 vs 0.21 l/s/ha, 36 % canal losses): as quoted in "
         "the project brief; cite the original studies in the proposal."
     )
